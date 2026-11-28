@@ -44,6 +44,23 @@ class ParsingTests(unittest.TestCase):
         entry = weblog.parse_line('127.0.0.1 - - [27/Nov/2026 22:48:34] "GET /.env HTTP/1.1" 404 -')
         self.assertEqual((entry.path, entry.status, entry.time.minute), ("/.env", 404, 48))
 
+    def test_apache_format_with_the_site_name_in_front(self):
+        entry = weblog.parse_line("www.shop.example:443 " + log_line(ip="203.0.113.9", request="GET /.env HTTP/1.1", status=404))
+        self.assertEqual((entry.ip, entry.path, entry.status, entry.agent), ("203.0.113.9", "/.env", 404, BROWSER))
+
+    def test_ipv6_client_addresses(self):
+        for address in ("2001:db8::1", "2001:db8:85a3::8a2e:370:7334", "::1"):
+            entry = weblog.parse_line(log_line(ip=address))
+            self.assertEqual((entry.ip, entry.status), (address, 200))
+
+    def test_extra_fields_after_the_browser_string_are_ignored(self):
+        entry = weblog.parse_line(log_line(request="GET /a HTTP/1.1") + ' "203.0.113.77" 0.004 upstream=10.0.0.5:8080')
+        self.assertEqual((entry.target, entry.agent), ("/a", BROWSER))
+
+    def test_request_naming_the_whole_address_as_a_proxy_would(self):
+        entry = weblog.parse_line(log_line(request="GET http://www.shop.example/uploads/x.php?a=1 HTTP/1.1", status=404))
+        self.assertEqual((entry.method, entry.path), ("GET", "/uploads/x.php"))
+
     def test_request_that_is_not_http_is_kept_as_raw_text(self):
         entry = weblog.parse_line(log_line(request="\\x16\\x03\\x01", status=400))
         self.assertEqual((entry.method, entry.target), ("", "\\x16\\x03\\x01"))
@@ -75,7 +92,14 @@ class ClassifyTests(unittest.TestCase):
             "/d?f=php://filter/convert.base64-encode/resource=index": "path-traversal",
             "/ping?h=1.1.1.1;cat+/etc/hostname": "command-injection",
             "/ping?h=$(whoami)": "command-injection",
+            "/d?f=file:///etc/hostname": "path-traversal",
+            "/d?f=file://localhost/c:/users": "path-traversal",
             "/cgi-bin/.%2e/.%2e/bin/sh": "known-exploit",
+            # These four were seen in a real log (see the README) and were not recognised at first.
+            "/uploads/dede/sys_verifies.php?action=getfiles&refiles%5B0%5D=123": "known-exploit",
+            "/static/common/user/uedit/php/controller.php?action=catchimage": "known-exploit",
+            "/index.php?option=com_sppagebuilder&task=asset.uploadCustomIcon": "known-exploit",
+            "/admin/fckeditor/editor/filemanager/browser/default/browser.html": "known-exploit",
             "/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php": "known-exploit",
             "/.env": "sensitive-file",
             "/.git/HEAD": "sensitive-file",
@@ -98,6 +122,10 @@ class ClassifyTests(unittest.TestCase):
             "/files/report.final.pdf",
             "/confirm-email?token=abc",
             "/api/onload-settings",
+            # A crawler following a broken link, seen in a real Apache log.
+            "/misc/nmh//%22file://$file/%22",
+            "/docs/profile://settings",
+            "/help/editor/filemanager-guide",
         ):
             with self.subTest(target=target):
                 self.assertEqual(self.found(target), set())

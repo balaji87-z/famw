@@ -19,8 +19,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Iterable, Iterator, TextIO
 from urllib.parse import unquote, unquote_plus, urlsplit
 
+# Apache's "vhost_combined" format, the default for other_vhosts_access.log on
+# Debian and Ubuntu, puts "site:port " in front of an otherwise ordinary line.
 LINE = re.compile(
-    r'^(?P<ip>\S+) \S+ (?P<user>\S+) \[(?P<time>[^\]]+)\] '
+    r'^(?:[^\s:]+:\d+ )?(?P<ip>\S+) \S+ (?P<user>\S+) \[(?P<time>[^\]]+)\] '
     r'"(?P<request>(?:[^"\\]|\\.)*)" (?P<status>\d{3}) (?P<size>\S+)'
     r'(?: "(?P<referer>(?:[^"\\]|\\.)*)" "(?P<agent>(?:[^"\\]|\\.)*)")?'
 )
@@ -72,7 +74,8 @@ PAYLOADS: dict[str, re.Pattern[str]] = {
         r"/proc/self/",
         r"(?:boot|win)\.ini",
         r"php://(?:filter|input)",
-        r"file://",
+        # A link to a local file, not any address that merely contains "file://".
+        r"file://(?:localhost)?/",
     ),
     "command-injection": _any(
         r"(?:;|\||&&|`|\$\()\s*(?:cat|ls|id|whoami|uname|wget|curl|nc|ncat|bash|sh|ping|nslookup|powershell)(?=[\s;|`)]|$)",
@@ -90,6 +93,10 @@ PAYLOADS: dict[str, re.Pattern[str]] = {
         r"/autodiscover/autodiscover\.json.*powershell",
         r"think\\?app/invokefunction",
         r"/setup\.cgi\?next_file",
+        r"sys_verifies\.php\?action=getfiles",
+        r"controller\.(?:php|ashx|jsp|aspx?)\?action=catchimage",
+        r"option=com_sppagebuilder&task=asset\.uploadcustomicon",
+        r"/editor/filemanager/(?:browser|connectors)/",
         r"\(\)\s*\{\s*:;\s*\}",
     ),
     "sensitive-file": _any(

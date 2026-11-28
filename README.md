@@ -433,8 +433,9 @@ Limits to know about:
 ## `famw logs`: web log attack finder
 
 Give it one or more nginx or Apache access logs (the usual "combined" or
-"common" format; `.gz` files and `-` for standard input also work). It groups
-what it finds by client address, worst first.
+"common" format, also with the site name in front as Apache's
+`vhost_combined` writes it; `.gz` files and `-` for standard input also work).
+It groups what it finds by client address, worst first.
 
 ```
 $ python3 -m famw logs samples/logs/access.log
@@ -465,7 +466,9 @@ What it recognises:
   scripting, path traversal and command injection. The address is URL-decoded
   twice first, so double-encoded payloads are caught.
 - **Known exploits**, such as Log4Shell (also when it is sent in the browser
-  string), the Apache `cgi-bin` traversal and old router bugs.
+  string), the Apache `cgi-bin` traversal, old router bugs and upload holes in
+  common content management systems and editors (ThinkPHP, DedeCMS, UEditor,
+  FCKeditor).
 - **Probing for sensitive files** such as `/.env`, `/.git/` and database
   backups. This becomes high severity when the server answered with success,
   because the file may really be exposed.
@@ -494,8 +497,43 @@ Limits to know about:
   per-address threshold.
 - Times with no time zone in the log are read as UTC.
 - `samples/logs/access.log` is made up (`scripts/make_sample_log.py` writes
-  it). The tool was also run against a real log from Python's built-in web
-  server, but not yet against a production nginx or Apache log.
+  it).
+
+Checked against real logs on 28 November 2026. None of them is in this
+repository; the addresses are below.
+
+| Log | Lines | Read | Addresses flagged |
+| --- | --- | --- | --- |
+| nginx, a package download server, 19 days in 2015 ([Elastic examples](https://github.com/elastic/examples/tree/master/Common%20Data%20Formats/nginx_logs)) | 51,462 | all | 0 of 2,660 |
+| Apache, a personal site, 4 days in 2015 ([Elastic examples](https://github.com/elastic/examples/tree/master/Common%20Data%20Formats/apache_logs)) | 10,000 | all | 1 of 1,753 |
+| Apache, [secrepo.com](http://www.secrepo.com/self.logs/)'s own log, 10 September to 25 November 2026 | 140,604 | all | 163 of 31,802 |
+
+What the real logs showed:
+
+- Every line was read, including IPv6 clients and requests that name the
+  whole address the way a proxy would.
+- The nginx log is clean and the tool says so. Two thirds of its answers
+  are 404, but for the same two download addresses over and over, which is
+  not scanning.
+- The one address flagged in the small Apache log asked for an FCKeditor
+  upload page that does not exist there: a real probe.
+- On secrepo.com it flagged 3 addresses at high severity (a ThinkPHP exploit
+  and a file-write attempt that got success answers), 111 at medium (68
+  sending known exploits, 41 scanning for addresses, 2 path traversal) and 49
+  at low (asking for `/.env` and the like, none answered with success).
+- Two things were wrong and are fixed. A crawler following a broken link
+  that contained `file://` was reported as path traversal. And four kinds of
+  exploit attempt present in the log were not recognised at all: before the
+  fix the same log gave 96 flagged addresses, not 163.
+- What it still misses there: small probes. An address that asks for only a
+  handful of WordPress folder names (`/wp`, `/old`, `/backup`) or web shell
+  names (`/1.php`, `/ak.php`) stays under the threshold of 20 missing
+  addresses, and nothing ties different addresses together.
+- Search engine and AI crawlers that replay addresses they found in
+  published logs are flagged for the exploit they repeat. The browser string
+  is shown with each address so you can tell.
+- The `vhost_combined` format is covered by a test with a made-up line; none
+  of the real logs uses it.
 
 ## `famw jwt`: JWT inspector
 
