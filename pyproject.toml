@@ -14,7 +14,23 @@ dependencies = []
 famw = "famw.cli:main"
 
 [tool.setuptools]
-packages = ["famw"]
+packages = [
+    "famw",
+    "famw.webui",
+    "famw.samples",
+    "famw.samples.deps",
+    "famw.samples.ioc",
+    "famw.samples.jwt",
+    "famw.samples.logs",
+    "famw.samples.phish",
+]
+
+# The sample files live at the top of the repository so the README commands
+# stay short; in an installed copy they sit inside the package, where
+# `famw web` looks for them.
+[tool.setuptools.package-dir]
+"famw.samples" = "samples"
 
 [tool.setuptools.package-data]
 famw = ["webui/*"]
+"famw.samples" = ["*/*"]

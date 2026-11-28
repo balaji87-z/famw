@@ -36,7 +36,15 @@ from typing import Callable
 from famw import __version__, deps, headers, ioc, jwt, phish, weblog
 
 UI_DIR = Path(__file__).resolve().parent / "webui"
-SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
+
+
+def _samples_dir(package: Path = UI_DIR.parent) -> Path:
+    """Where the sample files are: inside the package when installed, beside it in a checkout."""
+    installed = package / "samples"
+    return installed if installed.is_dir() else package.parent / "samples"
+
+
+SAMPLES_DIR = _samples_dir()
 
 DEFAULT_PORT = 8765
 MAX_BODY = 25 * 1024 * 1024
