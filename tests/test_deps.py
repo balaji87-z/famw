@@ -75,9 +75,10 @@ def sample_client():
 
 class NpmLockfileTests(unittest.TestCase):
     def test_version_3_lockfile(self):
-        ecosystem, packages, skipped = deps.read_packages(SAMPLES / "package-lock.json")
+        listing = deps.read_packages(SAMPLES / "package-lock.json")
+        packages, skipped = listing.packages, listing.skipped
         by_name = {package.name: package for package in packages}
-        self.assertEqual(ecosystem, "npm")
+        self.assertEqual((listing.format, listing.ecosystem), ("npm", "npm"))
         self.assertEqual(
             sorted(by_name),
             ["axios", "event-stream", "flatmap-stream", "follow-redirects", "left-pad", "lodash", "minimist", "mkdirp"],
@@ -119,6 +120,17 @@ class NpmLockfileTests(unittest.TestCase):
         self.assertEqual(len(skipped), 1)
         self.assertIn("from-git", skipped[0])
 
+    def test_a_direct_dependency_installed_under_another_name_is_still_direct(self):
+        lock = {
+            "lockfileVersion": 3,
+            "packages": {
+                "": {"dependencies": {"my-lodash": "npm:lodash-es@4.17.15"}},
+                "node_modules/my-lodash": {"name": "lodash-es", "version": "4.17.15"},
+            },
+        }
+        packages, _ = deps.read_npm_lock(lock)
+        self.assertEqual([(p.name, p.version, p.direct) for p in packages], [("lodash-es", "4.17.15", True)])
+
     def test_version_1_lockfile(self):
         lock = {
             "lockfileVersion": 1,
@@ -143,8 +155,9 @@ class NpmLockfileTests(unittest.TestCase):
 
 class RequirementsTests(unittest.TestCase):
     def test_sample_requirements(self):
-        ecosystem, packages, skipped = deps.read_packages(SAMPLES / "requirements.txt")
-        self.assertEqual(ecosystem, "PyPI")
+        listing = deps.read_packages(SAMPLES / "requirements.txt")
+        packages, skipped = listing.packages, listing.skipped
+        self.assertEqual((listing.format, listing.ecosystem), ("requirements", "PyPI"))
         self.assertEqual(
             [(p.name, p.version) for p in packages],
             [("flask", "0.12.2"), ("idna", "3.10"), ("requests", "2.19.0"), ("urllib3", "1.24.1")],
@@ -187,6 +200,13 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(deps.fixed_version(record, deps.Package("axios", "0.21.0", "npm")), "0.30.0")
         self.assertEqual(deps.fixed_version(record, deps.Package("axios", "1.6.0", "npm")), "1.8.2")
         self.assertIsNone(deps.fixed_version(record, deps.Package("axios", "1.9.0", "npm")))
+
+    def test_a_version_below_the_stated_range_still_gets_the_next_fix_up(self):
+        # Seen in real data: certifi 2018.4.16 is reported for an advisory whose range starts at 2021.5.30.
+        record = advisory("PYSEC-1", "certifi", "2024.7.4", introduced="2021.5.30", ecosystem="PyPI")
+        record["affected"][0]["ranges"].insert(0, {"type": "GIT", "events": [{"introduced": "0"}, {"fixed": "bd8153"}]})
+        self.assertEqual(deps.fixed_version(record, deps.Package("certifi", "2018.4.16", "PyPI")), "2024.7.4")
+        self.assertIsNone(deps.fixed_version(record, deps.Package("certifi", "2025.1.1", "PyPI")))
 
     def test_no_fix_listed(self):
         record = advisory("X", "pkg", None)

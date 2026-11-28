@@ -240,10 +240,20 @@ Limits to know about:
 
 ## `famw deps`: dependency checker
 
-Give it an npm `package-lock.json` (lockfile versions 1, 2 and 3) or a Python
-`requirements.txt` with exact versions (`name==1.2.3`). It asks the public
-[OSV database](https://osv.dev) about every exact version in the file and
-reports the ones with known vulnerabilities or reported as malicious.
+Give it a lockfile. It asks the public [OSV database](https://osv.dev) about
+every exact version in the file and reports the ones with known
+vulnerabilities or reported as malicious.
+
+| File | Written by |
+| --- | --- |
+| `package-lock.json` | npm (lockfile versions 1, 2 and 3) |
+| `yarn.lock` | Yarn 1, and Yarn 2 and later (two different formats under one name) |
+| `pnpm-lock.yaml` | pnpm (lockfile versions 5, 6 and 9) |
+| `poetry.lock` | Poetry |
+| `requirements.txt` | pip, with exact versions (`name==1.2.3`) |
+
+The kind of file is worked out from what is in it, not from its name, so a
+renamed or pasted file works too.
 
 ```
 $ python3 -m famw deps samples/deps/package-lock.json
@@ -277,12 +287,34 @@ looked up, so the tool tells you when that version has newer problems of its
 own.
 
 Options: `--min-severity high` to hide lesser problems, `--no-dev` to leave
-out development-only packages, `--all`, `--json`.
+out development-only packages, `--exclude NAME` to keep a package name off
+the network (`*` matches anything, as in `--exclude '@acme/*'`; repeat it for
+more), `--all`, `--json`.
 
 This tool needs internet access, and it sends package names and versions to
 `api.osv.dev`. Packages that the lockfile says came from somewhere other than
-the public npm registry are not sent, so the names of private packages stay
-private; they are listed as not checked.
+the public registry (a private registry, a git repository, a tarball, a folder)
+are not sent, so their names stay private; they are listed as not checked.
+That works for `package-lock.json`, Yarn 1's `yarn.lock` and `poetry.lock`,
+which record where each package came from. **Yarn 2+ and pnpm lockfiles do not
+record the registry**, so famw cannot tell a private package from a public one
+in them and sends every name. Use `--exclude` for those; the report reminds
+you each time.
+
+Which packages are "direct" and "dev only":
+
+- `package-lock.json` and `pnpm-lock.yaml` say both themselves.
+- `yarn.lock` does not. famw reads the `package.json` in the same folder (and
+  the workspaces it names) to find out. Without one, a Yarn 1 file gets no
+  labels and a Yarn 2+ file gets "direct" but not "dev only", and `--no-dev`
+  leaves everything in.
+- `poetry.lock` says which packages are development-only (the `groups` or
+  `category` field; some Poetry 1.x releases, 1.8 among them, write neither),
+  but not
+  which you depend on directly.
+
+A package is called development-only when something in `devDependencies`
+leads to it and nothing in the ordinary dependencies does.
 
 Limits to know about:
 
@@ -293,8 +325,18 @@ Limits to know about:
 - `requirements.txt` entries without an exact version (`flask>=2`) cannot be
   checked and are listed as skipped. If nothing in a file can be checked, the
   tool says so and exits with `2` instead of calling the file clean.
-- Only npm lockfiles and `requirements.txt` are read. `yarn.lock`,
-  `pnpm-lock.yaml` and `poetry.lock` are not.
+- The YAML and TOML lockfiles are read by small parsers written for what
+  Yarn, pnpm and Poetry actually write, not by a full YAML or TOML library,
+  because famw installs nothing. They were compared with the real thing on 28
+  November 2026: the same packages as PyYAML, `@yarnpkg/lockfile` and Python's
+  `tomllib` find in the lockfiles of React (2,041 packages), Babel (1,561),
+  Yarn itself (2,050), Vite at three pnpm lockfile versions (1,057 to 1,212),
+  Vue (643) and Poetry at three versions (77 to 83). A hand-edited file that
+  uses YAML or TOML features those tools never write may be misread.
+- Not read: `Pipfile.lock`, `uv.lock`, `bun.lock`, `Cargo.lock`, `go.sum`,
+  `Gemfile.lock` and `composer.lock`.
+- A package installed from a tarball address is listed as not checked even
+  when the address is on the public registry.
 - The severity level is the one the advisory database gives. Advisories with
   only a CVSS 4.0 score and no stated level show as "unrated".
 - Checked on 27 November 2026 against `npm audit` on the sample lockfile: both

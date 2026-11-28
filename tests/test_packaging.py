@@ -35,7 +35,8 @@ class PackagingTests(unittest.TestCase):
     def test_every_sample_file_is_offered_by_the_page(self):
         offered = {relative for entries in web.SAMPLES.values() for relative, _ in entries}
         on_disk = {path.relative_to(ROOT / "samples").as_posix() for path in (ROOT / "samples").rglob("*") if path.is_file() and not path.name.startswith(".")}
-        self.assertEqual(offered, on_disk)
+        # The package.json is not a sample to run: the yarn samples are read together with it.
+        self.assertEqual(offered | {"deps/package.json"}, on_disk)
 
     def test_samples_are_found_inside_an_installed_package(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -1,13 +1,19 @@
 """Dependency checker.
 
-Reads an npm lockfile (package-lock.json) or a pinned Python requirements file
-and asks the public OSV database (osv.dev) which of the exact versions listed
-have known vulnerabilities or have been reported as malicious.
+Reads a lockfile and asks the public OSV database (osv.dev) which of the exact
+versions listed have known vulnerabilities or have been reported as malicious.
+
+It reads npm (package-lock.json), Yarn (yarn.lock, both the Yarn 1 format and
+the Yarn 2+ one), pnpm (pnpm-lock.yaml) and Poetry (poetry.lock) lockfiles,
+and a pinned Python requirements file. The YAML and TOML files are read by
+small parsers written for exactly what those tools write, because famw uses
+only what comes with Python.
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import math
 import re
@@ -17,11 +23,22 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 OSV_API = "https://api.osv.dev/v1"
 BATCH_SIZE = 500
 PUBLIC_NPM_REGISTRIES = frozenset({"registry.npmjs.org", "registry.yarnpkg.com", "registry.npmmirror.com"})
+PUBLIC_PYPI_HOSTS = frozenset({"pypi.org", "files.pythonhosted.org"})
+
+# The kinds of file this tool reads, and what to call each in a message.
+FORMATS = {
+    "npm": "npm lockfile",
+    "yarn-classic": "Yarn 1 lockfile",
+    "yarn-berry": "Yarn 2+ lockfile",
+    "pnpm": "pnpm lockfile",
+    "poetry": "Poetry lockfile",
+    "requirements": "requirements file",
+}
 
 SEVERITIES = ("malicious", "critical", "high", "moderate", "low", "unrated")
 SEVERITY_ORDER = {name: index for index, name in enumerate(SEVERITIES)}
@@ -64,12 +81,25 @@ class Finding:
 
 
 @dataclass
+class Listing:
+    """What one lockfile lists: the packages to look up, and what could not be."""
+
+    format: str
+    ecosystem: str
+    packages: list[Package]
+    skipped: list[str] = field(default_factory=list)
+    # Things the reader should know about how far to trust the labels.
+    notes: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Report:
     file: str
     ecosystem: str
     packages: int
     skipped: list[str]
     findings: list[Finding]
+    notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -85,21 +115,53 @@ class Report:
 # ---------------------------------------------------------------- reading files
 
 
-def read_packages(path: str | Path) -> tuple[str, list[Package], list[str]]:
-    """Return (ecosystem, packages, notes about entries that were skipped)."""
-    path = Path(path)
-    text = path.read_text(encoding="utf-8")
-    if path.suffix == ".json" or text.lstrip().startswith("{"):
+def detect_format(text: str, name: str = "") -> str:
+    """Say which kind of lockfile a text is, from what is in it.
+
+    The content decides, not the file name: Yarn 1 and Yarn 2+ both write a
+    file called yarn.lock, and a pasted file has no name at all.
+    """
+    if text.lstrip("\ufeff \t\r\n").startswith("{") or name.endswith(".json"):
+        return "npm"
+    if re.search(r"^# yarn lockfile v1\s*$", text, re.M) or re.search(r'^  version "[^"]*"\s*$', text, re.M):
+        return "yarn-classic"
+    if re.search(r"^__metadata:\s*$", text, re.M):
+        return "yarn-berry"
+    if re.search(r"^lockfileVersion:", text, re.M):
+        return "pnpm"
+    if re.search(r"^\[\[package\]\]\s*$", text, re.M):
+        return "poetry"
+    return "requirements"
+
+
+def read_text(text: str, name: str = "lockfile", folder: Path | None = None) -> Listing:
+    """Read a lockfile's text. `folder` is where it sits on disk, to find the package.json beside a yarn.lock."""
+    kind = detect_format(text, name)
+    if kind == "npm":
         try:
             data = json.loads(text)
         except json.JSONDecodeError as err:
-            raise ValueError(f"{path} is not valid JSON ({err})") from None
+            raise ValueError(f"{name} is not valid JSON ({err})") from None
         if not isinstance(data, dict) or not ("packages" in data or "dependencies" in data):
-            raise ValueError(f"{path} does not look like an npm lockfile (no 'packages' or 'dependencies')")
+            raise ValueError(f"{name} does not look like an npm lockfile (no 'packages' or 'dependencies')")
         packages, skipped = read_npm_lock(data)
-        return "npm", packages, skipped
+        return Listing(kind, "npm", packages, skipped)
+    if kind == "yarn-classic":
+        return read_yarn_classic(text, folder)
+    if kind == "yarn-berry":
+        return read_yarn_berry(text, folder)
+    if kind == "pnpm":
+        return read_pnpm_lock(text, name)
+    if kind == "poetry":
+        return read_poetry_lock(text)
     packages, skipped = read_requirements(text)
-    return "PyPI", packages, skipped
+    return Listing(kind, "PyPI", packages, skipped)
+
+
+def read_packages(path: str | Path) -> Listing:
+    """Read a lockfile from disk."""
+    path = Path(path)
+    return read_text(path.read_text(encoding="utf-8"), str(path), path.parent)
 
 
 def _is_plain_version(version: object) -> bool:
@@ -151,9 +213,10 @@ def read_npm_lock(data: dict) -> tuple[list[Package], list[str]]:
                 continue
             if "node_modules/" not in location:
                 continue  # a workspace folder: the project's own code
-            name = entry.get("name") or location.rsplit("node_modules/", 1)[1]
+            # An alias is installed under the name package.json uses, with the real name inside the entry.
+            installed_as = location.rsplit("node_modules/", 1)[1]
             top_level = location.count("node_modules/") == 1
-            add(name, entry, location, top_level and name in direct_names)
+            add(entry.get("name") or installed_as, entry, location, top_level and installed_as in direct_names)
     else:  # lockfile version 1
         def walk(dependencies: dict, prefix: str) -> None:
             for name, entry in dependencies.items():
@@ -194,6 +257,522 @@ def read_requirements(text: str) -> tuple[list[Package], list[str]]:
     return sorted(found.values(), key=lambda p: (p.name, p.version)), skipped
 
 
+# ------------------------------------------------- yarn, pnpm and poetry files
+
+
+def _npm_selector(selector: str) -> tuple[str, str]:
+    """Split "name@range". The name may itself start with "@scope/"."""
+    cut = selector.find("@", 1)
+    return (selector, "") if cut < 0 else (selector[:cut], selector[cut + 1 :])
+
+
+def _real_npm_name(name: str, spec: str) -> str:
+    """The package behind an alias: "my-name@npm:real-name@1.2.3" installs real-name."""
+    if spec.startswith("npm:"):
+        real, version = _npm_selector(spec[4:])
+        if version:
+            return real
+    return name
+
+
+def _host(url: object) -> str:
+    try:
+        return urlsplit(str(url)).hostname or ""
+    except ValueError:
+        return ""
+
+
+def _short(text: object, limit: int = 70) -> str:
+    text = str(text)
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+class _Graph:
+    """Packages and which of them need which, to work out what is direct and what is development-only.
+
+    A package counts as development-only when something in devDependencies
+    leads to it and nothing in the ordinary dependencies does. A package that
+    neither leads to is left as it is: saying "dev only" wrongly would let
+    --no-dev hide a package that ships.
+    """
+
+    def __init__(self) -> None:
+        self.packages: dict[str, Package | None] = {}  # node -> package; None for one that cannot be checked
+        self.needs: dict[str, list[str]] = {}
+        self.names: dict[str, str] = {}  # another way a lockfile refers to a node -> that node
+        self.roots: dict[str, bool] | None = None  # what the project asks for itself -> is it a dev dependency
+        self.skipped: list[str] = []
+
+    def add_root(self, reference: str, dev: bool) -> None:
+        if self.roots is None:
+            self.roots = {}
+        # Asked for both ways means it ships.
+        self.roots[reference] = self.roots.get(reference, True) and dev
+
+    def _node(self, reference: str) -> str:
+        return self.names.get(reference, reference)
+
+    def _reach(self, start: list[str]) -> set[str]:
+        seen: set[str] = set()
+        pending = [self._node(reference) for reference in start]
+        while pending:
+            node = pending.pop()
+            if node in seen or node not in self.packages:
+                continue
+            seen.add(node)
+            pending += [self._node(reference) for reference in self.needs.get(node, [])]
+        return seen
+
+    def finish(self) -> list[Package]:
+        direct: set[str] = set()
+        shipped: set[str] = set()
+        development: set[str] = set()
+        if self.roots is not None:
+            direct = {self._node(reference) for reference in self.roots}
+            shipped = self._reach([reference for reference, dev in self.roots.items() if not dev])
+            development = self._reach([reference for reference, dev in self.roots.items() if dev])
+        found: dict[tuple[str, str], Package] = {}
+        for node, package in self.packages.items():
+            if package is None:
+                continue
+            if self.roots is not None:
+                package.direct = node in direct
+                package.dev = node in development and node not in shipped
+            existing = found.get((package.name, package.version))
+            if existing is None:
+                found[(package.name, package.version)] = package
+                continue
+            existing.locations += package.locations
+            existing.dev = existing.dev and package.dev
+            if package.direct or existing.direct:
+                existing.direct = True
+        return sorted(found.values(), key=lambda p: (p.name, p.version))
+
+
+NO_LABELS_NOTE = (
+    "yarn.lock does not record which packages you depend on directly or which are development-only; "
+    "run famw deps on the file where it sits, beside its package.json, to get those labels"
+)
+NO_DEV_NOTE = (
+    "yarn.lock does not record which packages are development-only; "
+    "run famw deps on the file where it sits, beside its package.json, to get that label"
+)
+NO_REGISTRY_NOTE = (
+    "this kind of lockfile does not record which registry a package came from, so private packages are not "
+    "held back automatically and their names are sent to osv.dev; to keep a name off the network, exclude it "
+    "(--exclude on the command line, Settings on the page)"
+)
+
+
+def _manifest(folder: Path | None, relative: str = ".") -> dict | None:
+    """The package.json in a folder beside the lockfile, or None. Never reads outside that folder."""
+    if folder is None:
+        return None
+    try:
+        base = folder.resolve()
+        target = (base / relative / "package.json").resolve()
+        if base != target.parent and base not in target.parents:
+            return None
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _workspace_folders(folder: Path, manifest: dict) -> list[str] | None:
+    """Folders named by a package.json's "workspaces", relative to it. None when it has no workspaces."""
+    patterns = manifest.get("workspaces")
+    if isinstance(patterns, dict):
+        patterns = patterns.get("packages")
+    if not isinstance(patterns, list) or not patterns:
+        return None
+    found: list[str] = []
+    for pattern in patterns:
+        if isinstance(pattern, str) and ".." not in pattern and not pattern.startswith(("/", "!")):
+            found += sorted(match.parent.relative_to(folder).as_posix() for match in folder.glob(pattern.rstrip("/") + "/package.json"))
+    return found
+
+
+def _manifest_names(manifest: dict | None, *sections: str) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for section in sections:
+        entries = (manifest or {}).get(section)
+        if isinstance(entries, dict):
+            names.update({str(name): str(spec) for name, spec in entries.items()})
+    return names
+
+
+def read_yarn_classic(text: str, folder: Path | None = None) -> Listing:
+    """Yarn 1's own format: blocks headed by the ranges they satisfy, fields indented by two spaces."""
+    entries: list[dict] = []
+    current: dict | None = None
+    section = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent == 0:
+            current = None
+            if line.endswith(":"):
+                selectors = [_unquote(part) for part in re.findall(r'"[^"]*"|[^,\s][^,]*', line[:-1])]
+                current = {"selectors": selectors, "fields": {}, "needs": []}
+                entries.append(current)
+        elif current is None:
+            continue
+        elif indent == 2:
+            section = line[:-1] if line.endswith(":") else ""
+            if not section:
+                key, _, value = line.partition(" ")
+                current["fields"][key] = _unquote(value)
+        elif section in ("dependencies", "optionalDependencies"):
+            match = re.match(r'^("[^"]+"|\S+)\s+(.+)$', line)
+            if match:
+                current["needs"].append(f"{_unquote(match.group(1))}@{_unquote(match.group(2))}")
+
+    graph = _Graph()
+    for entry in entries:
+        selectors = [selector for selector in entry["selectors"] if selector]
+        if not selectors:
+            continue
+        node = selectors[0]
+        for selector in selectors:
+            graph.names[selector] = node
+        graph.needs[node] = entry["needs"]
+        graph.packages[node] = None
+        name, spec = _npm_selector(node)
+        name = _real_npm_name(name, spec)
+        version = entry["fields"].get("version")
+        resolved = entry["fields"].get("resolved")
+        if not _is_plain_version(version):
+            graph.skipped.append(f"{name}: installed from {_short(version or 'an unknown source')}, not a published version")
+        elif resolved and _host(resolved) not in PUBLIC_NPM_REGISTRIES:
+            graph.skipped.append(f"{name} {version}: comes from {_host(resolved) or 'another source'}, not the public npm registry")
+        elif not resolved and spec.startswith(("link:", "portal:", "workspace:")):
+            pass  # a folder on this machine, like a workspace
+        elif not resolved and re.match(r"^(file|git|github|gitlab|bitbucket|https?)[:+]", spec):
+            graph.skipped.append(f"{name} {version}: installed from {_short(spec)}, not a published version")
+        else:
+            graph.packages[node] = Package(name, version, "npm", False, None, [node])
+
+    # The lockfile lists every package but not who asked for it; package.json does.
+    manifests = []
+    root = _manifest(folder)
+    if root is not None and folder is not None:
+        workspaces = _workspace_folders(folder, root)
+        members = [found for found in (_manifest(folder, relative) for relative in workspaces or []) if found is not None]
+        if workspaces is None or members:
+            manifests = [root] + members
+    if not manifests:
+        return Listing("yarn-classic", "npm", graph.finish(), graph.skipped, [NO_LABELS_NOTE])
+    graph.roots = {}
+    for manifest in manifests:
+        for name, spec in _manifest_names(manifest, "devDependencies").items():
+            graph.add_root(f"{name}@{spec}", True)
+        for name, spec in _manifest_names(manifest, "dependencies", "optionalDependencies").items():
+            graph.add_root(f"{name}@{spec}", False)
+    return Listing("yarn-classic", "npm", graph.finish(), graph.skipped)
+
+
+def _unquote(raw: str) -> str:
+    raw = raw.strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] == "'":
+        return raw[1:-1].replace("''", "'")
+    if len(raw) >= 2 and raw[0] == raw[-1] == '"':
+        return re.sub(r"\\(.)", r"\1", raw[1:-1])
+    return raw
+
+
+def _flow_mapping(inner: str) -> dict[str, str]:
+    """The one-line "{key: value, key: value}" form, as lockfiles write it."""
+    result: dict[str, str] = {}
+    for piece in re.findall(r"""(?:'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^,'"])+""", inner):
+        key, colon, value = piece.partition(":")
+        if colon and key.strip():
+            result[_unquote(key)] = _unquote(value)
+    return result
+
+
+_YAML_LINE = re.compile(r"""^(?:'((?:[^']|'')*)'|"((?:[^"\\]|\\.)*)"|(.+?)):(?:[ \t]+(.*))?$""")
+
+
+def read_yaml_subset(text: str) -> dict:
+    """Read the part of YAML that pnpm and Yarn write in a lockfile.
+
+    That is nested mappings, plain or quoted text, and one-line "{...}"
+    mappings. Lists, and text that runs over several lines, are skipped: no
+    lockfile keeps a package name or version in either.
+    """
+    root: dict = {}
+    stack: list[tuple[int, dict]] = [(-1, root)]
+    skip_deeper_than: int | None = None
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        stripped = line.lstrip(" ")
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(stripped)
+        if skip_deeper_than is not None and indent > skip_deeper_than:
+            continue
+        skip_deeper_than = None
+        if stripped == "-" or stripped.startswith("- "):
+            skip_deeper_than = indent
+            continue
+        match = _YAML_LINE.match(stripped)
+        if not match:
+            continue
+        while stack[-1][0] >= indent:
+            stack.pop()
+        single, double, plain, value = match.groups()
+        if single is not None:
+            key = single.replace("''", "'")
+        elif double is not None:
+            key = re.sub(r"\\(.)", r"\1", double)
+        else:
+            key = plain
+        value = (value or "").strip()
+        parent = stack[-1][1]
+        if not value:
+            child: dict = {}
+            parent[key] = child
+            stack.append((indent, child))
+        elif value.startswith("{") and value.endswith("}"):
+            parent[key] = _flow_mapping(value[1:-1])
+            skip_deeper_than = indent
+        else:
+            parent[key] = _unquote(value)
+            skip_deeper_than = indent
+    return root
+
+
+def read_yarn_berry(text: str, folder: Path | None = None) -> Listing:
+    """Yarn 2 and later: a YAML file keyed by the ranges each entry satisfies."""
+    document = read_yaml_subset(text)
+    graph = _Graph()
+    workspaces: list[dict] = []
+    entries: list[tuple[str, dict]] = []
+    for key, entry in document.items():
+        if key == "__metadata" or not isinstance(entry, dict):
+            continue
+        selectors = [part.strip() for part in key.split(",") if part.strip()]
+        if not selectors:
+            continue
+        node = selectors[0]
+        for selector in selectors:
+            graph.names[selector] = node
+        entries.append((node, entry))
+
+    def reference(name: str, spec: object) -> str:
+        # Older lockfiles leave the "npm:" out of a dependency but keep it in the key.
+        plain = f"{name}@{spec}"
+        return plain if plain in graph.names else (f"{name}@npm:{spec}" if f"{name}@npm:{spec}" in graph.names else plain)
+
+    for node, entry in entries:
+        needs = [
+            reference(name, spec)
+            for section in ("dependencies", "optionalDependencies")
+            for name, spec in (entry.get(section) if isinstance(entry.get(section), dict) else {}).items()
+        ]
+        graph.needs[node] = needs
+        graph.packages[node] = None
+        name, source = _npm_selector(str(entry.get("resolution") or node))
+        version = entry.get("version")
+        if source.startswith("workspace:"):
+            workspaces.append({"path": source[len("workspace:") :], "entry": entry})
+        elif source.startswith(("link:", "portal:")):
+            pass  # a folder on this machine, like a workspace
+        elif source.startswith("patch:"):
+            # A patched copy of a published package; the copy it was made from has its own entry.
+            for selector in (s for s, n in graph.names.items() if n == node and "@patch:" in s):
+                graph.needs[node].append(unquote(selector.split("@patch:", 1)[1].split("#", 1)[0]))
+        elif source.startswith("npm:") and _is_plain_version(version):
+            graph.packages[node] = Package(name, str(version), "npm", False, None, [node])
+        else:
+            source = source.split("::", 1)[0] or "an unknown source"
+            graph.skipped.append(f"{_short(name, 60)}: installed from {_short(source)}, not a published version")
+
+    # The lockfile says what each workspace asks for, but not which of those are devDependencies.
+    graph.roots = {}
+    unread = 0
+    for workspace in workspaces:
+        manifest = _manifest(folder, workspace["path"])
+        unread += manifest is None
+        dev_names = set(_manifest_names(manifest, "devDependencies")) - set(
+            _manifest_names(manifest, "dependencies", "optionalDependencies")
+        )
+        for section in ("dependencies", "optionalDependencies"):
+            wanted = workspace["entry"].get(section)
+            for name, spec in (wanted if isinstance(wanted, dict) else {}).items():
+                graph.add_root(reference(name, spec), name in dev_names)
+    notes = [NO_REGISTRY_NOTE] + ([NO_DEV_NOTE] if unread or not workspaces else [])
+    return Listing("yarn-berry", "npm", graph.finish(), graph.skipped, notes)
+
+
+def read_pnpm_lock(text: str, name: str = "pnpm-lock.yaml") -> Listing:
+    """pnpm-lock.yaml in its three layouts: lockfileVersion 5.x, 6.x and 9.x."""
+    graph = _Graph()
+    graph.roots = {}
+    # Recent pnpm writes two YAML documents: one for pnpm itself, then the project's.
+    documents = [part for part in re.split(r"(?m)^---[ \t]*$", text) if part.strip()]
+    for part in documents:
+        _read_pnpm_document(read_yaml_subset(part), graph, name)
+    if not documents:
+        raise ValueError(f"{name} is empty")
+    return Listing("pnpm", "npm", graph.finish(), graph.skipped, [NO_REGISTRY_NOTE])
+
+
+def _read_pnpm_document(document: dict, graph: _Graph, name: str) -> None:
+    try:
+        major = int(float(str(document.get("lockfileVersion"))))
+    except ValueError:
+        raise ValueError(f"{name} does not look like a pnpm lockfile (no lockfileVersion)") from None
+    layout = 5 if major < 6 else (6 if major < 9 else 9)
+
+    def registry_package(key: str) -> tuple[str, str] | None:
+        """(name, version) when a key in "packages" names a registry package, None for git, tarball and local ones."""
+        base = key.split("(", 1)[0]
+        if layout == 9:
+            found, version = _npm_selector(base)
+        elif not base.startswith("/"):
+            return None
+        elif layout == 6:
+            found, version = _npm_selector(base[1:])
+        else:
+            found, _, version = base[1:].rpartition("/")
+            version = version.split("_", 1)[0]
+        return (found, version) if found and _is_plain_version(version) else None
+
+    def node_of(key: str) -> str:
+        split = registry_package(key)
+        return f"{split[0]}@{split[1]}" if split else key.split("(", 1)[0]
+
+    def reference(dependency: str, target: object) -> str:
+        """The node a dependency line points at."""
+        target = str(target)
+        base = target.split("(", 1)[0]
+        if layout == 9:
+            if _is_plain_version(base):
+                return f"{dependency}@{base}"
+            _, version = _npm_selector(base)
+            # "real-name@1.2.3" is an alias; anything else is the git or tarball address used in the key.
+            return base if version and _is_plain_version(version) else f"{dependency}@{base}"
+        if target.startswith("/"):
+            return node_of(target)
+        version = base.split("_", 1)[0]
+        return f"{dependency}@{version}" if _is_plain_version(version) else base
+
+    packages = document.get("packages") if isinstance(document.get("packages"), dict) else {}
+    for key, entry in packages.items():
+        entry = entry if isinstance(entry, dict) else {}
+        node = node_of(key)
+        graph.needs.setdefault(node, [])
+        split = registry_package(key)
+        resolution = entry.get("resolution") if isinstance(entry.get("resolution"), dict) else {}
+        tarball = resolution.get("tarball")
+        if split is None:
+            found = entry.get("name") or _npm_selector(key)[0].strip("/") or key
+            source = tarball or resolution.get("repo") or resolution.get("directory") or _npm_selector(key)[1] or key
+            graph.packages.setdefault(node, None)
+            graph.skipped.append(f"{_short(found, 60)}: installed from {_short(source)}, not a published version")
+        elif tarball and _host(tarball) not in PUBLIC_NPM_REGISTRIES:
+            graph.packages.setdefault(node, None)
+            graph.skipped.append(f"{split[0]} {split[1]}: comes from {_host(tarball) or 'another source'}, not the public npm registry")
+        elif graph.packages.get(node) is None:
+            graph.packages[node] = Package(split[0], split[1], "npm", False, None, [key])
+
+    # Version 9 keeps what each package needs in "snapshots"; earlier versions keep it with the package.
+    snapshots = document.get("snapshots") if layout == 9 and isinstance(document.get("snapshots"), dict) else packages
+    for key, entry in snapshots.items():
+        if not isinstance(entry, dict):
+            continue
+        needs = graph.needs.setdefault(node_of(key), [])
+        for section in ("dependencies", "optionalDependencies"):
+            wanted = entry.get(section)
+            needs += [reference(dependency, target) for dependency, target in (wanted if isinstance(wanted, dict) else {}).items()]
+
+    importers = document.get("importers") if isinstance(document.get("importers"), dict) else {".": document}
+    # pnpm locks its own version too; that is a tool, like anything in devDependencies.
+    sections = (("devDependencies", True), ("packageManagerDependencies", True), ("dependencies", False), ("optionalDependencies", False))
+    for importer in importers.values():
+        if not isinstance(importer, dict):
+            continue
+        for section, dev in sections:
+            wanted = importer.get(section)
+            for dependency, target in (wanted if isinstance(wanted, dict) else {}).items():
+                if isinstance(target, dict):
+                    target = target.get("version", "")
+                graph.add_root(reference(dependency, target), dev)
+
+
+def _toml_string(raw: str) -> str:
+    """The text of a one-line TOML string, which is all a lockfile's name and version fields use."""
+    raw = raw.strip()
+    basic = re.match(r'^"(?:[^"\\]|\\.)*"', raw)
+    if basic:
+        try:
+            return str(json.loads(basic.group(0)))
+        except ValueError:
+            return basic.group(0)[1:-1]
+    literal = re.match(r"^'([^']*)'", raw)
+    return literal.group(1) if literal else raw.split("#", 1)[0].strip()
+
+
+def read_poetry_lock(text: str) -> Listing:
+    """poetry.lock: a TOML file with one [[package]] table for each locked package."""
+    entries: list[dict] = []
+    current: dict | None = None
+    table = ""
+    for raw in text.splitlines():
+        header = re.match(r"^\s*\[(\[?)\s*([^\[\]]+?)\s*\]?\]\s*(?:#.*)?$", raw)
+        if header:
+            table = header.group(2)
+            if header.group(1) and table == "package":
+                current = {"needs": [], "source": {}}
+                entries.append(current)
+            continue
+        # Keys start the line; the lines of a list that runs on are indented.
+        match = re.match(r"""^("[^"]+"|'[^']+'|[A-Za-z0-9_.-]+)\s*=\s*(.*)$""", raw)
+        if not match or current is None:
+            continue
+        key, value = _unquote(match.group(1)), match.group(2)
+        if table == "package":
+            if key in ("name", "version", "category"):
+                current[key] = _toml_string(value)
+            elif key == "groups":
+                current["groups"] = re.findall(r'"([^"]*)"', value)
+        elif table == "package.dependencies":
+            current["needs"].append(_normal_name(key, "PyPI"))
+        elif table == "package.source" and key in ("type", "url", "reference"):
+            current["source"][key] = _toml_string(value)
+
+    found: dict[tuple[str, str], Package] = {}
+    skipped: list[str] = []
+    says_dev = False
+    for entry in entries:
+        name, version = entry.get("name"), entry.get("version")
+        if not name or not version:
+            continue
+        shown = f"{name} {version}"
+        name = _normal_name(name, "PyPI")
+        says_dev = says_dev or "category" in entry or "groups" in entry
+        dev = entry.get("category") == "dev" or ("groups" in entry and "main" not in entry["groups"])
+        source = entry["source"]
+        kind = source.get("type", "")
+        if kind and kind != "legacy":
+            skipped.append(f"{shown}: installed from {kind} ({_short(source.get('url', 'no address given'))}), not a published version")
+            continue
+        if kind == "legacy" and _host(source.get("url")) not in PUBLIC_PYPI_HOSTS:
+            skipped.append(f"{shown}: comes from {_host(source.get('url')) or 'another index'}, not the public PyPI index")
+            continue
+        package = found.get((name, version))
+        if package is None:
+            found[(name, version)] = Package(name, version, "PyPI", dev, None, [f"{name} {version}"])
+        else:
+            package.dev = package.dev and dev
+    notes = [] if says_dev or not found else ["this poetry.lock does not record which packages are development-only"]
+    return Listing("poetry", "PyPI", sorted(found.values(), key=lambda p: (p.name, p.version)), skipped, notes)
+
+
 # ------------------------------------------------------------------- versions
 
 
@@ -215,6 +794,7 @@ def fixed_version(record: dict, package: Package) -> str | None:
     """The version that fixes this advisory for the installed version, if the record names one."""
     installed = version_key(package.version)
     candidates: list[str] = []
+    later: list[str] = []
     for affected in record.get("affected") or []:
         described = affected.get("package") or {}
         if described.get("ecosystem", "").split(":")[0].lower() != package.ecosystem.lower():
@@ -232,8 +812,12 @@ def fixed_version(record: dict, package: Package) -> str | None:
                     start = version_key(introduced) if introduced not in (None, "0") else ((0,), 0, "")
                     if start <= installed < version_key(event["fixed"]):
                         candidates.append(event["fixed"])
+                    elif installed < version_key(event["fixed"]):
+                        later.append(event["fixed"])
                     introduced = None
-    return min(candidates, key=version_key) if candidates else None
+    # Some records say a version is affected (by a commit range, or by listing it) while their version
+    # range starts later. The database still counts it as affected, so the next fix up is the one to take.
+    return min(candidates or later, key=version_key) if candidates or later else None
 
 
 def _normal_name(name: str, ecosystem: str) -> str:
@@ -433,11 +1017,34 @@ def check(packages: list[Package], client: OsvClient | None = None) -> list[Find
     return findings
 
 
-def check_file(path: str | Path, client: OsvClient | None = None, include_dev: bool = True) -> Report:
-    ecosystem, packages, skipped = read_packages(path)
+def check_listing(
+    listing: Listing,
+    name: str,
+    client: OsvClient | None = None,
+    include_dev: bool = True,
+    exclude: tuple[str, ...] | list[str] = (),
+) -> Report:
+    """Look up what a lockfile lists. Names matching an `exclude` pattern are never sent anywhere."""
+    packages = listing.packages
+    skipped = list(listing.skipped)
+    patterns = [pattern.strip() for pattern in exclude if pattern.strip()]
+    if patterns:
+        held_back = [p for p in packages if any(fnmatch.fnmatchcase(p.name, pattern) for pattern in patterns)]
+        packages = [p for p in packages if p not in held_back]
+        skipped += [f"{p.name} {p.version}: left out because you excluded it" for p in held_back]
     if not include_dev:
         packages = [package for package in packages if not package.dev]
-    return Report(str(path), ecosystem, len(packages), skipped, check(packages, client) if packages else [])
+    findings = check(packages, client) if packages else []
+    return Report(name, listing.ecosystem, len(packages), skipped, findings, list(listing.notes))
+
+
+def check_file(
+    path: str | Path,
+    client: OsvClient | None = None,
+    include_dev: bool = True,
+    exclude: tuple[str, ...] | list[str] = (),
+) -> Report:
+    return check_listing(read_packages(path), str(path), client, include_dev, exclude)
 
 
 def at_least(report: Report, minimum: str) -> list[Finding]:
@@ -488,6 +1095,7 @@ def render_text(report: Report, findings: list[Finding] | None = None, limit: in
         lines += [f"    - {note}" for note in report.skipped[:10]]
         if len(report.skipped) > 10:
             lines.append(f"    - and {len(report.skipped) - 10} more")
+    lines += [f"  note: {note}" for note in report.notes]
     if report.packages == 0:
         lines += ["", "Nothing could be checked, so this says nothing about whether the project is safe."]
         return "\n".join(lines)
@@ -539,10 +1147,16 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     parser = sub.add_parser(
         "deps",
         help="check a lockfile for vulnerable or malicious package versions",
-        description="Check package-lock.json or a pinned requirements.txt against the OSV database. "
-        "Needs internet access; package names and versions are sent to api.osv.dev.",
+        description="Check a lockfile against the OSV database: package-lock.json, yarn.lock, pnpm-lock.yaml, "
+        "poetry.lock or a pinned requirements.txt. Needs internet access; package names and versions are "
+        "sent to api.osv.dev.",
     )
-    parser.add_argument("files", nargs="+", metavar="FILE", help="package-lock.json or requirements.txt")
+    parser.add_argument(
+        "files",
+        nargs="+",
+        metavar="FILE",
+        help="package-lock.json, yarn.lock, pnpm-lock.yaml, poetry.lock or requirements.txt",
+    )
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     parser.add_argument("--no-dev", action="store_true", help="leave out packages only used for development")
     parser.add_argument(
@@ -551,6 +1165,13 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
         default="low",
         help="only report problems at or above this level (default low)",
     )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="never send this package name to osv.dev; * matches anything, as in '@acme/*' (can be repeated)",
+    )
     parser.add_argument("--all", action="store_true", help="list every advisory instead of the worst three per package")
     parser.add_argument("--timeout", type=float, default=30.0, metavar="SECONDS", help="network timeout (default 30)")
     parser.set_defaults(run=run)
@@ -558,7 +1179,7 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
 
 def run(args: argparse.Namespace, client: OsvClient | None = None) -> int:
     client = client or OsvClient(timeout=args.timeout)
-    reports = [check_file(path, client, include_dev=not args.no_dev) for path in args.files]
+    reports = [check_file(path, client, include_dev=not args.no_dev, exclude=args.exclude) for path in args.files]
     shown = [at_least(report, args.min_severity) for report in reports]
     if args.json:
         payload = []

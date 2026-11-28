@@ -239,6 +239,32 @@ class ToolTests(WebCase):
         self.assertEqual(names, {"lodash", "minimist", "flatmap-stream"})
         self.assertEqual(data["counts"]["malicious"], 1)
 
+    def test_deps_reads_every_lockfile_format_by_its_content(self):
+        expected = {
+            "deps/yarn-classic.lock": "Yarn 1 lockfile",
+            "deps/yarn-berry.lock": "Yarn 2+ lockfile",
+            "deps/pnpm-lock.yaml": "pnpm lockfile",
+        }
+        for sample, kind in expected.items():
+            status, data = self.post("deps", {"content": self.sample(sample)})
+            self.assertEqual(status, 200, sample)
+            self.assertEqual((data["format"], data["file"], data["packages"]), (kind, "pasted " + kind, 8))
+            self.assertEqual(data["counts"]["malicious"], 1, sample)
+        status, data = self.post("deps", {"content": self.sample("deps/poetry.lock"), "filename": "poetry.lock"})
+        self.assertEqual((status, data["format"], data["ecosystem"], data["packages"]), (200, "Poetry lockfile", "PyPI", 10))
+
+    def test_deps_says_what_a_pasted_lockfile_cannot_tell_it(self):
+        _, data = self.post("deps", {"content": self.sample("deps/yarn-classic.lock")})
+        self.assertEqual(len(data["notes"]), 1)
+        self.assertIn("package.json", data["notes"][0])
+        self.assertEqual({finding["package"]["direct"] for finding in data["findings"]}, {None})
+
+    def test_deps_holds_back_the_names_it_is_told_to(self):
+        status, data = self.post("deps", {"content": self.sample("deps/pnpm-lock.yaml"), "exclude": "lodash, *-stream"})
+        self.assertEqual((status, data["packages"]), (200, 5))
+        self.assertEqual([finding["package"]["name"] for finding in data["findings"]], ["minimist"])
+        self.assertEqual(sum("you excluded it" in text for text in data["skipped"]), 3)
+
     def test_deps_reads_requirements_too(self):
         status, data = self.post("deps", {"content": "requests==2.19.0\nflask==0.12.2\n"})
         self.assertEqual(status, 200)

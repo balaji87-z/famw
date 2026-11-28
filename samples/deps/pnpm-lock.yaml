@@ -1,0 +1,95 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@acme/internal-ui':
+        specifier: ^2.4.0
+        version: 2.4.1
+      axios:
+        specifier: ^0.21.0
+        version: 0.21.0
+      event-stream:
+        specifier: 3.3.6
+        version: 3.3.6
+      left-pad:
+        specifier: ^1.3.0
+        version: 1.3.0
+      lodash:
+        specifier: ^4.17.15
+        version: 4.17.15
+    devDependencies:
+      mkdirp:
+        specifier: ^0.5.1
+        version: 0.5.1
+
+packages:
+
+  '@acme/internal-ui@2.4.1':
+    resolution: {integrity: sha512-placeholder, tarball: https://npm.acme.example/@acme/internal-ui/-/internal-ui-2.4.1.tgz}
+
+  axios@0.21.0:
+    resolution: {integrity: sha512-placeholder}
+
+  event-stream@3.3.6:
+    resolution: {integrity: sha512-placeholder}
+
+  flatmap-stream@0.1.1:
+    resolution: {integrity: sha512-placeholder}
+
+  follow-redirects@1.13.0:
+    resolution: {integrity: sha512-placeholder}
+    engines: {node: '>=4.0'}
+    peerDependencies:
+      debug: '*'
+    peerDependenciesMeta:
+      debug:
+        optional: true
+
+  left-pad@1.3.0:
+    resolution: {integrity: sha512-placeholder}
+    deprecated: use String.prototype.padStart()
+
+  lodash@4.17.15:
+    resolution: {integrity: sha512-placeholder}
+
+  minimist@1.2.0:
+    resolution: {integrity: sha512-placeholder}
+
+  mkdirp@0.5.1:
+    resolution: {integrity: sha512-placeholder}
+    deprecated: Legacy versions of mkdirp are no longer supported. Please update to mkdirp 1.x.
+    hasBin: true
+
+snapshots:
+
+  '@acme/internal-ui@2.4.1': {}
+
+  axios@0.21.0:
+    dependencies:
+      follow-redirects: 1.13.0
+    transitivePeerDependencies:
+      - debug
+
+  event-stream@3.3.6:
+    dependencies:
+      flatmap-stream: 0.1.1
+
+  flatmap-stream@0.1.1: {}
+
+  follow-redirects@1.13.0: {}
+
+  left-pad@1.3.0: {}
+
+  lodash@4.17.15: {}
+
+  minimist@1.2.0: {}
+
+  mkdirp@0.5.1:
+    dependencies:
+      minimist: 1.2.0

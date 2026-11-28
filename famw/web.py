@@ -21,9 +21,9 @@ import binascii
 import email
 import email.policy
 import json
+import re
 import socketserver
 import sys
-import tempfile
 import threading
 import webbrowser
 from dataclasses import asdict
@@ -85,6 +85,10 @@ SAMPLES = {
     "ioc": [("ioc/threat_report.txt", "Threat report")],
     "deps": [
         ("deps/package-lock.json", "npm lockfile"),
+        ("deps/yarn-classic.lock", "Yarn 1 lockfile"),
+        ("deps/yarn-berry.lock", "Yarn 2+ lockfile"),
+        ("deps/pnpm-lock.yaml", "pnpm lockfile"),
+        ("deps/poetry.lock", "Poetry lockfile"),
         ("deps/requirements.txt", "Python requirements"),
     ],
     "jwt": [
@@ -209,21 +213,21 @@ def run_ioc(body: dict) -> dict:
 
 def run_deps(body: dict, client: deps.OsvClient | None = None) -> dict:
     content = _text(body)
-    name = _name(body, "package-lock.json" if content.lstrip().startswith("{") else "requirements.txt")
-    suffix = ".json" if name.endswith(".json") or content.lstrip().startswith("{") else ".txt"
-    with tempfile.TemporaryDirectory() as folder:
-        path = Path(folder) / ("lock" + suffix)
-        path.write_text(content, encoding="utf-8")
-        try:
-            report = deps.check_file(path, client, include_dev=not _flag(body, "no_dev"))
-        except ValueError as err:
-            # The message names the temporary file; say the real name instead.
-            raise ApiError(str(err).replace(str(path), name)) from None
+    name = _name(body, "pasted " + deps.FORMATS[deps.detect_format(content)])
+    exclude = [part for part in re.split(r"[,\s]+", _text(body, "exclude", required=False)) if part]
+    try:
+        listing = deps.read_text(content, name)
+    except ValueError as err:
+        raise ApiError(str(err)) from None
+    if not listing.packages:
+        raise ApiError(
+            "No pinned packages found. Give it a package-lock.json, yarn.lock, pnpm-lock.yaml or poetry.lock, "
+            "or a requirements.txt with exact versions (name==1.2.3)."
+        )
+    report = deps.check_listing(listing, name, client, include_dev=not _flag(body, "no_dev"), exclude=exclude)
     data = report.to_dict()
-    data["file"] = name
+    data["format"] = deps.FORMATS[listing.format]
     data["counts"] = report.counts()
-    if report.packages == 0:
-        raise ApiError("No pinned packages found. Give it a package-lock.json, or a requirements.txt with exact versions (name==1.2.3).")
     return data
 
 

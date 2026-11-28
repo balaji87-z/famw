@@ -594,7 +594,7 @@
 
     const summary = h('div', {css: {display: 'grid', gap: '14px'}},
       h('div.stats',
-        h('div.stat', h('div.stat-num', fmt(data.packages)), h('div.eyebrow', 'Packages checked'), h('div.stat-sub', `${data.ecosystem} · ${data.file}`)),
+        h('div.stat', h('div.stat-num', fmt(data.packages)), h('div.eyebrow', 'Packages checked'), h('div.stat-sub', `${data.format || data.ecosystem} · ${data.file}`)),
         h('div.stat', h('div', {class: `stat-num ${data.findings.length ? 'c-high' : 'c-pass'}`}, fmt(data.findings.length)), h('div.eyebrow', 'Affected')),
         h('div.stat', h('div.stat-num', fmt(total)), h('div.eyebrow', 'Advisories'))),
       total ? h('div.card',
@@ -613,7 +613,9 @@
       ? section('Not checked', data.skipped.length, null, h('ul.act-notes', data.skipped.map((text) => h('li', text))))
       : null;
 
-    return rise([summary, body, skipped,
+    const notes = (data.notes || []).map((text) => note(text, 'alert'));
+
+    return rise([summary, body, skipped, ...notes,
       note('Versions are matched against osv.dev. A package with no advisory is not proven safe, and an advisory does not mean your code reaches the vulnerable part.', 'globe')]);
   }
 
@@ -954,9 +956,12 @@
     {
       id: 'deps', num: '04', name: 'Dependencies', icon: 'box', network: true,
       title: ['Dependency ', h('em', 'checker')],
-      lede: 'Checks every pinned version in a package-lock.json or requirements.txt against the OSV database, flags malicious packages separately, and names the lowest version that fixes each problem.',
-      input: {kind: 'text', label: 'Lockfile', accept: '.json,.txt,.lock,application/json,text/plain', placeholder: 'Paste a package-lock.json, or a requirements.txt with exact versions:\n\nrequests==2.19.0\nflask==0.12.2'},
-      options: [{key: 'no_dev', type: 'switch', label: 'Skip development packages', help: 'Leave out packages that are only used to build or test', value: false}],
+      lede: 'Checks every pinned version in a lockfile against the OSV database, flags malicious packages separately, and names the lowest version that fixes each problem. Reads package-lock.json, yarn.lock, pnpm-lock.yaml, poetry.lock and requirements.txt.',
+      input: {kind: 'text', label: 'Lockfile', accept: '.json,.txt,.lock,.yaml,.yml,application/json,text/plain', placeholder: 'Paste a package-lock.json, yarn.lock, pnpm-lock.yaml or poetry.lock, or a requirements.txt with exact versions:\n\nrequests==2.19.0\nflask==0.12.2'},
+      options: [
+        {key: 'no_dev', type: 'switch', label: 'Skip development packages', help: 'Leave out packages that are only used to build or test', value: false},
+        {key: 'exclude', type: 'text', label: 'Names never to send', help: 'Package names to keep off the network, separated by commas. * matches anything. Needed for private packages in yarn 2+ and pnpm lockfiles, which do not record where a package came from.', value: '', placeholder: '@acme/*, internal-tool'},
+      ],
       netNote: 'Sends package names and versions to osv.dev. Nothing else leaves this machine.',
       action: 'Check versions',
       empty: ['The advisory list appears here', 'Each affected package with its advisories, severity scores and the version to move to.'],
