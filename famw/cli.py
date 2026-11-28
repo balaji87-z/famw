@@ -10,9 +10,9 @@ from __future__ import annotations
 import argparse
 import sys
 
-from famw import __version__, deps, headers, ioc, jwt, phish, weblog
+from famw import __version__, deps, headers, ioc, jwt, phish, web, weblog
 
-TOOLS = (phish, weblog, ioc, deps, headers, jwt)
+TOOLS = (phish, weblog, ioc, deps, headers, jwt, web)
 
 
 def build_parser() -> argparse.ArgumentParser:

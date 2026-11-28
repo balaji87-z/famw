@@ -15,3 +15,6 @@ famw = "famw.cli:main"
 
 [tool.setuptools]
 packages = ["famw"]
+
+[tool.setuptools.package-data]
+famw = ["webui/*"]

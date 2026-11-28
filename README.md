@@ -1,7 +1,8 @@
 # famw
 
 Small security tools for everyday analyst work. One command per tool, plain
-Python, no packages to install.
+Python, no packages to install. Use them from the terminal, or run
+`famw web` for the same tools as a page in your browser.
 
 | Command | What it does |
 | --- | --- |
@@ -11,6 +12,7 @@ Python, no packages to install.
 | `famw deps` | Checks a lockfile for vulnerable or malicious package versions |
 | `famw headers` | Grades a website's security headers, cookies and HTTPS setup |
 | `famw jwt` | Reads a JSON Web Token and reports what is wrong with it |
+| `famw web` | Opens all of the above as one page in your browser |
 
 ## Running it
 
@@ -35,6 +37,71 @@ python3 -m unittest discover -s tests -t .
 
 The tests do not use the network. Set `FAMW_LIVE=1` to also run the ones that
 talk to real services.
+
+## `famw web`: every tool in your browser
+
+```sh
+python3 -m famw web
+```
+
+That starts a small server on this machine and opens the page. Each tool has
+its own kind of readout: a verdict dial and sender seals for an email, traffic
+over time for a log, a grade ring for a site, the three colour-coded parts of
+a token. Press `Ctrl+C` in the terminal to stop it.
+
+![The overview page: six tools, each with a small picture of its readout](docs/web-overview.png)
+
+| | |
+| --- | --- |
+| ![Phishing analyzer: score dial, sender checks and the envelope](docs/web-phish.png) | ![Web log attack finder: traffic over time with flagged addresses in red](docs/web-logs.png) |
+
+Nothing extra to install. The server is Python's own `http.server` and the
+page is three files in `famw/webui/` with no framework, no build step and
+nothing loaded from the internet, so it works offline. The four offline tools
+stay offline; `deps` still asks osv.dev and `headers` still fetches the address
+you name, and the page says so before you run them.
+
+Using it:
+
+- Paste into the box, drop a file onto it, or use "Choose file". Each tool has
+  sample buttons that load a file from `samples/` and run it.
+- `.gz` logs are unpacked in the browser. Files up to 25 MB.
+- `1` to `6` switch tools, `0` goes to the overview, `/` jumps to the input,
+  `Ctrl+Enter` (`⌘+Enter` on a Mac) runs, `T` switches between the dark and
+  light themes.
+- "Copy JSON" and "Save" give the same report the command line prints with
+  `--json`. "Print" lays the readout out for paper or PDF.
+
+Options: `--port PORT` (default 8765; `0` picks any free port) and
+`--no-browser`.
+
+How it is kept safe, since a page in a browser can be reached by other pages:
+
+- It listens on `127.0.0.1` only. There is no option to open it to a network.
+- It answers only when the `Host` header names this machine, which stops
+  another website reaching it by pointing its own domain at `127.0.0.1`.
+- Requests that run a tool must come from the page itself and must be JSON,
+  so a form or script on another site open in the same browser cannot make
+  the server fetch an address or read anything back.
+- The page is served with a Content-Security-Policy of `default-src 'none'`
+  plus its own files, and every report is drawn with `textContent`, never
+  `innerHTML`. That matters here more than usual: the reports quote emails,
+  log lines and tokens that an attacker wrote.
+- What you paste stays in the tab's memory. No history, nothing written to
+  disk; the only thing saved is your theme choice.
+
+Limits to know about:
+
+- It is a local tool, not a service. Putting it behind a reverse proxy to
+  share it would defeat the `Host` check on purpose; there is no login.
+- Other programs running on this machine can call it, the same as they could
+  run `famw` themselves.
+- A very large log is slow to paste into a text box; choose the file instead,
+  or use the command line.
+- The pictures need JavaScript. Without it the page says so and points at the
+  command line.
+- The layout was checked in Chromium at desktop and phone widths, in both
+  themes. It has not been checked in Firefox or Safari.
 
 ## `famw phish`: phishing email analyzer
 
