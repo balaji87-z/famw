@@ -1,7 +1,8 @@
 """Command line entry point: `famw <tool> ...`.
 
-Exit codes are the same for every tool: 0 means nothing notable was found,
-1 means the tool found something worth a look, 2 means it could not run.
+Exit codes for the tools that judge something: 0 means nothing notable was
+found, 1 means the tool found something worth a look, 2 means it could not
+run. `famw ioc` only extracts, so it exits 0 whenever it ran.
 """
 
 from __future__ import annotations
@@ -9,9 +10,9 @@ from __future__ import annotations
 import argparse
 import sys
 
-from famw import __version__, phish, weblog
+from famw import __version__, ioc, phish, weblog
 
-TOOLS = (phish, weblog)
+TOOLS = (phish, weblog, ioc)
 
 
 def build_parser() -> argparse.ArgumentParser:

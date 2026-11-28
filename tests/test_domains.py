@@ -1,6 +1,6 @@
 import unittest
 
-from famw.domains import edit_distance, lookalike, registrable_domain
+from famw.domains import edit_distance, lookalike, registrable_domain, shared_host
 
 
 class RegistrableDomainTests(unittest.TestCase):
@@ -51,6 +51,26 @@ class LookalikeTests(unittest.TestCase):
     def test_ordinary_words_containing_short_brand_names_are_left_alone(self):
         for host in ("purchase.com", "pineapple.org", "groups.io", "startups.dev", "example.com", "zoominfo.com"):
             self.assertIsNone(lookalike(host), host)
+
+    def test_digits_around_the_brand_name_do_not_hide_it(self):
+        self.assertBrand("na-apple14.xyz", "apple")
+        self.assertBrand("365microsoft-login.net", "microsoft")
+
+    def test_brand_in_the_chosen_part_of_a_shared_hosting_name(self):
+        self.assertBrand("my-coinbase.vercel.app", "coinbase")
+        self.assertBrand("www.ww-facebook.blogspot.com", "facebook")
+        self.assertBrand("netflixclone-drab.vercel.app", "netflix")
+        self.assertBrand("paypal-verify.s3.amazonaws.com", "paypal")
+
+    def test_shared_hosting_names_without_a_brand_are_left_alone(self):
+        for host in ("someone.github.io", "bucket.s3.amazonaws.com", "shop.pages.dev", "midnq-5bi-bsqg.pages.dev"):
+            self.assertIsNone(lookalike(host), host)
+
+    def test_shared_host_names_the_platform(self):
+        self.assertEqual(shared_host("x.pages.dev"), "pages.dev")
+        self.assertEqual(shared_host("a.b.blogspot.com"), "blogspot.com")
+        self.assertIsNone(shared_host("pages.dev"))
+        self.assertIsNone(shared_host("www.example.com"))
 
     def test_ip_addresses_are_ignored(self):
         self.assertIsNone(lookalike("203.0.113.9"))

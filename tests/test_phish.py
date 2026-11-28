@@ -169,6 +169,14 @@ class LinkTests(unittest.TestCase):
         )
         self.assertEqual(phish.unwrap_url("https://example.org/?url=http://x.example"), "https://example.org/?url=http://x.example")
 
+    def test_free_hosting_page_is_a_low_note_and_brand_on_it_is_high(self):
+        report = self.report_for('<a href="https://team-notes.pages.dev/">Open</a>')
+        self.assertEqual(codes(report), {"link-free-hosting"})
+        self.assertEqual(report.verdict, "no strong signs of phishing")
+        report = self.report_for('<a href="https://my-coinbase.vercel.app/">Open</a>')
+        self.assertEqual(codes(report), {"link-free-hosting", "link-lookalike"})
+        self.assertEqual(report.verdict, "suspicious")
+
     def test_punycode_port_and_risky_ending(self):
         report = self.report_for(
             '<a href="https://xn--pypal-4ve.example/">a</a>'

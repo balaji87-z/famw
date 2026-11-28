@@ -1,0 +1,39 @@
+THREAT ADVISORY TA-2026-118 (sample text, made up for testing famw)
+Published: 24 November 2026          Version 1.2.0.4 of the advisory template
+
+Summary
+-------
+Between 18 and 22 November we saw a phishing campaign deliver a loader we
+track as "PaperCrane". Victims received an email from
+billing[@]invoice-portal[.]example with a link to
+hxxps://invoice-portal[.]example/view?id=4471 (see also the mirror at
+hxxp://203[.]0[.]113[.]45:8080/view.php).
+
+The page exploits CVE-2026-21887 in the document viewer and, on older
+builds, CVE-2025-0411. It then downloads setup.zip and runs install.sh
+from cdn-updates[.]example. The same host name, cdn-updates[.]example,
+appeared in the August campaign.
+
+Command and control
+-------------------
+  198.51.100.23        primary C2, port 443
+  198[.]51[.]100[.]24  fallback
+  2001:db8:85a3::8a2e:370:7334   IPv6 beacon
+  panel.papercrane[.]sh   operator panel
+  10.0.0.5 and 192.168.1.20 are the lab machines we detonated on, not C2.
+
+Beacon check-in: hxxps://cdn-updates[.]example/api/v2/ping (every 60 s).
+Operators were also seen replying from support(at)papercrane[dot]sh.
+
+Files
+-----
+  setup.zip      MD5     9e107d9d372bb6826bd81d3542a419d6
+  loader.dll     SHA-1   2FD4E1C67A2D28FCED849EE1BB76E7391B93EB12
+  PaperCrane.exe SHA-256 d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592
+  PaperCrane.exe SHA-256 d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592 (re-upload)
+
+Notes
+-----
+Build 10.0.19045.3803 of the OS is not affected. The loader checks the time
+at 10:14:02 and exits if svchost.exe is missing. Contact soc@inbox.example
+with questions (see https://advisories.example/ta-2026-118).

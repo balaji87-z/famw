@@ -7,6 +7,7 @@ Python, no packages to install.
 | --- | --- |
 | `famw phish` | Checks a saved email for signs of phishing |
 | `famw logs` | Finds attacks in a web server access log |
+| `famw ioc` | Pulls IPs, domains, URLs, hashes and CVE numbers out of any text |
 
 ## Running it
 
@@ -18,9 +19,10 @@ python3 -m famw phish samples/phish/paypal_account_limited.eml
 
 Or install the `famw` command with `pip install -e .`.
 
-Every tool takes `--json` for machine-readable output and exits with `0` when
-it found nothing notable, `1` when it found something worth a look, and `2`
-when it could not run.
+Every tool takes `--json` for machine-readable output. The tools that judge
+something exit with `0` when they found nothing notable, `1` when they found
+something worth a look, and `2` when they could not run. `famw ioc` only
+extracts, so it exits `0` whenever it ran.
 
 Run the tests with:
 
@@ -66,8 +68,10 @@ What it checks:
   characters.
 - **Links.** Text that shows one site while the link goes to another, raw IP
   addresses, the `@` trick, link shorteners, `javascript:` links, unusual
-  ports, and forms inside the email. Outlook Safe Links, Proofpoint and Google
-  redirect wrappers are unwrapped first so the real target is checked.
+  ports, pages on free hosting platforms (`pages.dev`, `blogspot.com`,
+  `vercel.app` and others), and forms inside the email. Outlook Safe Links,
+  Proofpoint and Google redirect wrappers are unwrapped first so the real
+  target is checked.
 - **Attachments.** Programs and scripts, programs disguised as documents
   (`Invoice.pdf.exe`), Office files with macros, web page files, and archives.
 - **Wording.** Phrases that push the reader to act fast.
@@ -84,10 +88,82 @@ Limits to know about:
   shortened link or a file really contains.
 - Brand matching covers about 30 well-known names (see `famw/domains.py`). A
   brand that is not on the list is not detected.
+- Most real phishing links do not imitate a brand in the address at all. Of
+  289 hostnames in the OpenPhish public feed on 27 November 2026, the
+  lookalike check matched 27; another 218 were plain pages on free hosting
+  platforms, which the tool only notes at low severity because honest sites
+  use those platforms too.
 - Domain splitting uses a short built-in list of endings such as `co.uk`, not
   the full public suffix list, so rare endings can be split wrongly.
 - The emails in `samples/phish/` are made up for testing. They use reserved
   example domains and addresses.
+
+## `famw ioc`: IOC extractor
+
+Paste or pipe in any text (a threat report, an alert, an email, a chat log)
+and get back the indicators of compromise in it. Reports usually write
+indicators "defanged" so nobody clicks them (`hxxp://evil[.]com`,
+`1[.]2[.]3[.]4`, `user[@]evil[.]com`); those are read as the real thing.
+
+```
+$ python3 -m famw ioc samples/ioc/threat_report.txt
+20 indicators found
+
+URLs (4)
+  https://invoice-portal.example/view?id=4471
+  http://203.0.113.45:8080/view.php
+  ...
+Domains (4)
+  invoice-portal.example
+  cdn-updates.example  (x2)
+  panel.papercrane.sh
+  ...
+SHA-256 hashes (1)
+  d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592  (x2)
+CVE numbers (2)
+  CVE-2026-21887
+  CVE-2025-0411
+```
+
+It finds URLs, domains, IPv4 and IPv6 addresses, email addresses, MD5, SHA-1,
+SHA-256 and SHA-512 hashes, and CVE numbers. Repeats are merged and counted.
+
+Options:
+
+- `--csv` or `--json` for output you can load into a spreadsheet or a SIEM.
+  Each row has the type, the value, how many times it appeared and the line
+  it first appeared on.
+- `--defang` prints URLs, domains, IPs and emails in the safe style, ready to
+  paste into a ticket or a chat.
+- `--types ip,hash` keeps only some types.
+- `--internal` keeps private and loopback addresses (`10.0.0.5`,
+  `192.168.1.20`, `127.0.0.1`), which are dropped by default because they mean
+  nothing outside one network.
+
+With no file name it reads standard input, so this works:
+
+```sh
+pbpaste | python3 -m famw ioc --defang
+```
+
+Things it deliberately leaves out: file names that look like domains
+(`setup.sh`, `README.md`, `payload.zip`) unless the text writes them defanged
+or uses them in a URL, version numbers that look like IP addresses
+(`version 1.2.0.4`, `10.0.19045.3803`), and clock times that look like IPv6.
+
+Limits to know about:
+
+- It extracts; it does not judge. A domain in the output is a domain that was
+  mentioned, not a domain that is known to be bad. A report that names
+  `google.com` as the thing being imitated will list `google.com`.
+- Domain endings are checked against a built-in list of about 480 endings,
+  not the full official list of about 1,400. A domain with a rare ending is
+  missed; if it is part of a URL, the URL is still listed.
+- A 32-character hex string is called an MD5 hash even if it is really
+  something else of the same shape, such as an ID.
+- Checked against real data once: on the OpenPhish public feed of 27 November
+  2026 it returned all 300 URLs exactly and listed all 289 hostnames.
+  `samples/ioc/threat_report.txt` is made up.
 
 ## `famw logs`: web log attack finder
 

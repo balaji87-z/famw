@@ -33,8 +33,8 @@ BRANDS: dict[str, frozenset[str]] = {
         "outlook.com sharepoint.com windows.com azure.com",
         "apple": "apple.com icloud.com",
         "google": "google.com gmail.com googlemail.com youtube.com goo.gl google.co.in "
-        "google.co.uk googleusercontent.com googleapis.com withgoogle.com",
-        "amazon": "amazon.com amazon.in amazon.co.uk amazon.de amazon.co.jp amazonaws.com "
+        "google.co.uk googleapis.com withgoogle.com",
+        "amazon": "amazon.com amazon.in amazon.co.uk amazon.de amazon.co.jp "
         "amazon.ca amazon.com.au amazonses.com",
         "netflix": "netflix.com",
         "facebook": "facebook.com facebookmail.com fb.com meta.com",
@@ -43,7 +43,7 @@ BRANDS: dict[str, frozenset[str]] = {
         "linkedin": "linkedin.com",
         "dropbox": "dropbox.com dropboxmail.com",
         "docusign": "docusign.com docusign.net",
-        "github": "github.com githubusercontent.com github.io",
+        "github": "github.com githubusercontent.com",
         "adobe": "adobe.com",
         "coinbase": "coinbase.com",
         "binance": "binance.com",
@@ -65,9 +65,24 @@ BRANDS: dict[str, frozenset[str]] = {
 
 ALL_BRAND_DOMAINS = frozenset().union(*BRANDS.values())
 
+# Platforms where anyone can publish a page under a subdomain of their choice.
+# A page here says nothing about the platform's owner, and most phishing pages
+# seen in public feeds live on one of them.
+SHARED_HOSTS = frozenset(
+    """
+    pages.dev workers.dev r2.dev blogspot.com vercel.app github.io gitlab.io netlify.app weebly.com
+    web.app firebaseapp.com herokuapp.com amazonaws.com cloudfront.net azurewebsites.net windows.net
+    wixsite.com wordpress.com glitch.me duckdns.org trycloudflare.com gitbook.io backblazeb2.com
+    godaddysites.com square.site webflow.io framer.app replit.app repl.co onrender.com surge.sh
+    ngrok.io ngrok-free.app 000webhostapp.com myshopify.com appspot.com googleusercontent.com
+    translate.goog typeform.com jotform.com notion.site carrd.co yolasite.com mystrikingly.com
+    """.split()
+)
+
 # Substring and near-miss matching only make sense for names long enough not
 # to turn up inside ordinary words ("chase" in "purchase", "apple" in "pineapple").
 MIN_FUZZY_LENGTH = 6
+MIN_SWAP_LENGTH = 5
 
 HOMOGLYPHS = (("rn", "m"), ("vv", "w"), ("0", "o"), ("3", "e"), ("4", "a"), ("5", "s"), ("7", "t"))
 
@@ -121,6 +136,35 @@ def _unswapped(token: str) -> set[str]:
     return {base.replace("1", "l"), base.replace("1", "i")}
 
 
+def shared_host(host: str) -> str | None:
+    """Return the hosting platform a hostname sits on, if anyone can publish a page under it."""
+    host = clean_host(host)
+    registrable = registrable_domain(host)
+    return registrable if host != registrable and registrable in SHARED_HOSTS else None
+
+
+def _tokens(label: str) -> list[str]:
+    """The words in one hostname label, plus the label with separators removed and digits trimmed."""
+    parts = [part for part in re.split(r"[-_]", label) if part]
+    parts.append(label.replace("-", "").replace("_", ""))
+    trimmed = [re.sub(r"^\d+|\d+$", "", part) for part in parts]
+    return list(dict.fromkeys(part for part in parts + trimmed if part))
+
+
+def _imitates(tokens: list[str], brand: str) -> str | None:
+    """How a set of hostname words imitates a brand: 'name', 'swap', 'near' or None."""
+    fuzzy = len(brand) >= MIN_FUZZY_LENGTH
+    if brand in tokens or (fuzzy and any(brand in token for token in tokens)):
+        return "name"
+    for token in tokens:
+        # Short names turn up by chance once digits are read as letters ("5bi").
+        if len(brand) >= MIN_SWAP_LENGTH and brand in _unswapped(token):
+            return "swap"
+        if fuzzy and edit_distance(token, brand) == 1:
+            return "near"
+    return None
+
+
 def lookalike(host: str) -> tuple[str, str] | None:
     """Say whether a hostname imitates a known brand.
 
@@ -130,22 +174,23 @@ def lookalike(host: str) -> tuple[str, str] | None:
     if not host or is_ip(host):
         return None
     registrable = registrable_domain(host)
-    if registrable in ALL_BRAND_DOMAINS:
+    shared = registrable in SHARED_HOSTS
+    if registrable in ALL_BRAND_DOMAINS and not shared:
         return None
-    name = registrable.split(".")[0]
     subdomain_labels = host[: -len(registrable)].strip(".").split(".") if host != registrable else []
-    tokens = [t for t in re.split(r"[-_]", name) if t]
-    squashed = name.replace("-", "").replace("_", "")
+    # On a shared platform the registered name belongs to the platform, so only
+    # the part the page owner chose is worth checking.
+    name_tokens = [] if shared else _tokens(registrable.split(".")[0])
+    subdomain_tokens = [token for label in subdomain_labels if label != "www" for token in _tokens(label)]
 
     for brand in sorted(BRANDS, key=len, reverse=True):
-        fuzzy = len(brand) >= MIN_FUZZY_LENGTH
-        if brand in tokens or (fuzzy and brand in squashed):
+        how = _imitates(name_tokens, brand)
+        if how == "name":
             return brand, f"uses the name '{brand}' but is not one of its domains"
-        if brand in subdomain_labels:
+        if how == "swap":
+            return brand, f"swaps characters to look like '{brand}'"
+        if how == "near":
+            return brand, f"is one character away from '{brand}'"
+        if _imitates(subdomain_tokens, brand):
             return brand, f"puts '{brand}' in front of an unrelated domain ({registrable})"
-        for token in tokens + [squashed]:
-            if token != brand and brand in _unswapped(token):
-                return brand, f"swaps characters to look like '{brand}'"
-            if fuzzy and edit_distance(token, brand) == 1:
-                return brand, f"is one character away from '{brand}'"
     return None

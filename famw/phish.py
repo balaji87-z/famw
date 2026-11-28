@@ -21,7 +21,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from famw.domains import BRANDS, is_ip, lookalike, registrable_domain
+from famw.domains import BRANDS, is_ip, lookalike, registrable_domain, shared_host
 
 SEVERITY_POINTS = {"high": 40, "medium": 20, "low": 8, "info": 0}
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
@@ -387,6 +387,17 @@ def _check_link(link: Link) -> list[Finding]:
                     "medium",
                     "link-punycode",
                     f"Link domain {host} uses non-Latin characters that can imitate ordinary letters",
+                    target,
+                )
+            )
+        platform = shared_host(host)
+        if platform:
+            link.notes.append(f"free hosting platform ({platform})")
+            findings.append(
+                Finding(
+                    "low",
+                    "link-free-hosting",
+                    f"Link goes to a page on {platform}, a platform where anyone can publish",
                     target,
                 )
             )
