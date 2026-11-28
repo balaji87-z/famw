@@ -1,0 +1,35 @@
+Return-Path: <d.mercer.ceo@freemail.example>
+Received: from smtp.freemail.example (smtp.freemail.example [198.51.100.17])
+	by mx.inbox.example with ESMTPS id 3d77e0b4
+	for <accounts@inbox.example>; Thu, 26 Nov 2026 09:41:30 +0000
+Authentication-Results: mx.inbox.example;
+	spf=pass smtp.mailfrom=freemail.example;
+	dkim=pass header.d=freemail.example;
+	dmarc=pass header.from=freemail.example
+From: "Dana Mercer" <d.mercer.ceo@freemail.example>
+Reply-To: dana.mercer@private-office.example
+To: accounts@inbox.example
+Subject: Invoice 4471 - payment needed today
+Date: Thu, 26 Nov 2026 09:41:27 +0000
+Message-ID: <a81f09.4471@smtp.freemail.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="famw-sample-3"
+
+--famw-sample-3
+Content-Type: text/plain; charset="utf-8"
+
+Hi,
+
+I am in meetings all day and can't take calls. The attached invoice is
+urgent, please arrange the wire transfer immediately and reply to confirm.
+
+Dana
+
+--famw-sample-3
+Content-Type: application/vnd.ms-word.document.macroEnabled.12; name="Invoice_4471.docm"
+Content-Disposition: attachment; filename="Invoice_4471.docm"
+Content-Transfer-Encoding: base64
+
+UGxhY2Vob2xkZXIgZm9yIHRoZSBmYW13IHNhbXBsZS4gVGhpcyBpcyBwbGFpbiB0ZXh0LCBub3QgYSByZWFsIE9mZmljZSBkb2N1bWVudC4=
+
+--famw-sample-3--

@@ -1,0 +1,45 @@
+Return-Path: <bounce@mailer.paypa1-support.example>
+Received: from mailer.paypa1-support.example (unknown [203.0.113.45])
+	by mx.inbox.example with ESMTP id 4f8a21c9
+	for <alex@inbox.example>; Tue, 24 Nov 2026 08:14:02 +0000
+Authentication-Results: mx.inbox.example;
+	spf=fail smtp.mailfrom=mailer.paypa1-support.example;
+	dkim=none;
+	dmarc=fail header.from=paypa1-support.example
+From: "PayPal Support" <service@paypa1-support.example>
+Reply-To: paypal.helpdesk@freemail.example
+To: alex@inbox.example
+Subject: Urgent: your account has been limited
+Date: Tue, 24 Nov 2026 08:13:58 +0000
+Message-ID: <20261124081358.7731@mailer.paypa1-support.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="famw-sample-1"
+
+--famw-sample-1
+Content-Type: text/plain; charset="utf-8"
+
+Dear customer,
+
+We noticed unusual activity on your account. Your account has been limited
+until you confirm your identity. Please verify your account within 24 hours
+or it will be closed.
+
+Log in: https://www.paypal.com/signin
+
+PayPal Support
+
+--famw-sample-1
+Content-Type: text/html; charset="utf-8"
+
+<html><body>
+<p>Dear customer,</p>
+<p>We noticed unusual activity on your account. Your account has been limited
+until you confirm your identity. Please verify your account within 24 hours
+or it will be closed.</p>
+<p>Log in: <a href="http://paypa1-support.example/signin?id=8841">https://www.paypal.com/signin</a></p>
+<p><a href="http://203.0.113.45/verify">Verify now</a> |
+<a href="https://bit.ly/3xAmPle">Help centre</a></p>
+<p>PayPal Support</p>
+</body></html>
+
+--famw-sample-1--

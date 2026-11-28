@@ -1,0 +1,36 @@
+Return-Path: <noreply@github.com>
+Received: from out-21.smtp.github.com (out-21.smtp.github.com [192.0.2.21])
+	by mx.inbox.example with ESMTPS id 91c2aa07
+	for <alex@inbox.example>; Wed, 25 Nov 2026 14:02:11 +0000
+Authentication-Results: mx.inbox.example;
+	spf=pass smtp.mailfrom=github.com;
+	dkim=pass header.d=github.com header.s=pf2023;
+	dmarc=pass header.from=github.com
+From: "octo-reviewer" <notifications@github.com>
+Reply-To: reply+AAB2C3D4@reply.github.com
+To: alex@inbox.example
+Subject: [example-org/webapp] Review requested: Fix session timeout (#214)
+Date: Wed, 25 Nov 2026 14:02:09 +0000
+Message-ID: <example-org/webapp/pull/214@github.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="famw-sample-2"
+
+--famw-sample-2
+Content-Type: text/plain; charset="utf-8"
+
+@octo-reviewer requested your review on: #214 Fix session timeout.
+
+View it on GitHub:
+https://github.com/example-org/webapp/pull/214
+
+--famw-sample-2
+Content-Type: text/html; charset="utf-8"
+
+<html><body>
+<p><b>@octo-reviewer</b> requested your review on: #214 Fix session timeout.</p>
+<p><a href="https://github.com/example-org/webapp/pull/214">View it on GitHub</a></p>
+<p>You are receiving this because your review was requested.
+<a href="https://github.com/settings/notifications">Manage notifications</a></p>
+</body></html>
+
+--famw-sample-2--
