@@ -92,6 +92,17 @@ class SenderTests(unittest.TestCase):
         report = phish.analyze_message(make_message(sender='"ceo@bigcorp.example" <someone@elsewhere.example>'))
         self.assertIn("display-name-address", codes(report))
 
+    def test_two_companies_under_a_rare_country_ending_are_different_domains(self):
+        # ".com.kw" is a registry ending, so these are two registrations, not two hosts of one.
+        report = phish.analyze_message(
+            make_message(sender='"Accounts" <accounts@supplier.com.kw>', Reply_To="accounts@supp1ier-pay.com.kw")
+        )
+        self.assertIn("reply-to-mismatch", codes(report))
+        same = phish.analyze_message(
+            make_message(sender='"Accounts" <accounts@mail.supplier.com.kw>', Reply_To="billing@supplier.com.kw")
+        )
+        self.assertNotIn("reply-to-mismatch", codes(same))
+
     def test_missing_from_header(self):
         msg = make_message()
         del msg["From"]

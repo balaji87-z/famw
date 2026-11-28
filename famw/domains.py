@@ -2,27 +2,111 @@
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import re
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
 
-# Two-level public suffixes that matter most in practice. The standard library
-# has no public suffix list, so anything not listed here is treated as a plain
-# one-level suffix ("example.com").
-TWO_LEVEL_SUFFIXES = frozenset(
+# A snapshot of the Public Suffix List (https://publicsuffix.org), the list
+# browsers use to tell where a registry's part of a name ends ("co.uk",
+# "com.br") and the part someone registered begins. The file is shipped
+# unchanged, with its own licence notice (MPL 2.0) at the top;
+# scripts/update_public_suffix_list.py fetches a newer one.
+SUFFIX_LIST_FILE = Path(__file__).resolve().parent / "data" / "public_suffix_list.dat"
+
+
+@dataclass(frozen=True)
+class SuffixList:
+    """The registry-run endings from the Public Suffix List (its "ICANN" section)."""
+
+    version: str  # the date the list was built, as its header gives it
+    rules: frozenset[str]  # "com", "co.uk"
+    wildcards: frozenset[str]  # "ck" stands for the rule "*.ck": every name directly under it is an ending
+    exceptions: frozenset[str]  # "www.ck" stands for "!www.ck": not an ending although "*.ck" says so
+    tlds: frozenset[str]  # the last label of every rule
+
+    @property
+    def date(self) -> str:
+        return self.version[:10]
+
+
+def _ascii_label(label: str) -> str:
+    """One label of a name in the form DNS uses, so "bücher" and "xn--bcher-kva" compare equal."""
+    label = label.lower()
+    if label.isascii():
+        return label
+    try:
+        return "xn--" + unicodedata.normalize("NFC", label).encode("punycode").decode("ascii")
+    except UnicodeError:
+        return label
+
+
+def _ascii_name(name: str) -> str:
+    return ".".join(_ascii_label(label) for label in name.split("."))
+
+
+def parse_suffix_list(text: str) -> SuffixList:
+    """Read the Public Suffix List's own file format, keeping the registry-run section only.
+
+    The second section lists names run by companies that let customers have
+    subdomains ("github.io"). Those are left out on purpose: this module keeps
+    its own list of hosting platforms (SHARED_HOSTS) and reports a page on one
+    as exactly that.
     """
-    co.uk org.uk ac.uk gov.uk me.uk ltd.uk plc.uk
-    com.au net.au org.au edu.au gov.au
-    co.in net.in org.in gov.in ac.in edu.in firm.in gen.in ind.in
-    co.jp ne.jp or.jp ac.jp go.jp
-    com.br net.br org.br gov.br
-    com.cn net.cn org.cn gov.cn
-    co.nz org.nz net.nz govt.nz
-    co.za org.za gov.za
-    com.mx com.sg com.tr com.hk com.tw com.ar com.my com.ph com.vn com.ng
-    com.pk com.bd com.eg com.sa com.ua com.pl com.co com.pe com.ec
-    co.kr or.kr co.id co.il co.ke co.th
-    """.split()
-)
+    version = ""
+    rules: set[str] = set()
+    wildcards: set[str] = set()
+    exceptions: set[str] = set()
+    inside = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("//"):
+            if line.startswith("// VERSION:"):
+                version = line.split(":", 1)[1].strip()
+            elif "===BEGIN ICANN DOMAINS===" in line:
+                inside = True
+            elif "===END ICANN DOMAINS===" in line:
+                break
+            continue
+        if not inside or not line:
+            continue
+        rule = line.split(None, 1)[0]
+        if not rule.isascii():
+            rule = _ascii_name(rule)
+        if rule.startswith("!"):
+            exceptions.add(rule[1:])
+        elif rule.startswith("*."):
+            wildcards.add(rule[2:])
+        else:
+            rules.add(rule)
+    if not rules:
+        raise ValueError("the public suffix list has no registry section")
+    tlds = frozenset(name.rsplit(".", 1)[-1] for name in rules | wildcards)
+    return SuffixList(version, frozenset(rules), frozenset(wildcards), frozenset(exceptions), tlds)
+
+
+@functools.lru_cache(maxsize=1)
+def suffix_list() -> SuffixList:
+    """The bundled list, read the first time something needs it."""
+    return parse_suffix_list(SUFFIX_LIST_FILE.read_text(encoding="utf-8"))
+
+
+def public_suffix_length(labels: list[str]) -> int:
+    """How many labels at the end of a name belong to the registry ("a.b.co.uk" -> 2)."""
+    known = suffix_list()
+    names = [_ascii_label(label) for label in labels]
+    for start in range(len(names)):
+        candidate = ".".join(names[start:])
+        if candidate in known.exceptions:
+            return len(names) - start - 1
+        if candidate in known.rules:
+            return len(names) - start
+        if start + 1 < len(names) and ".".join(names[start + 1 :]) in known.wildcards:
+            return len(names) - start
+    # An ending nobody has listed ("localhost", "corp.internal") counts as one label.
+    return 1
 
 # Brand name -> registrable domains that brand really sends from or links to.
 BRANDS: dict[str, frozenset[str]] = {
@@ -105,9 +189,7 @@ def registrable_domain(host: str) -> str:
     if not host or is_ip(host):
         return host
     labels = host.split(".")
-    if len(labels) >= 3 and ".".join(labels[-2:]) in TWO_LEVEL_SUFFIXES:
-        return ".".join(labels[-3:])
-    return ".".join(labels[-2:])
+    return ".".join(labels[-(public_suffix_length(labels) + 1) :])
 
 
 def edit_distance(a: str, b: str) -> int:

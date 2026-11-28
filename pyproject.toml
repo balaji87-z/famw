@@ -16,6 +16,7 @@ famw = "famw.cli:main"
 [tool.setuptools]
 packages = [
     "famw",
+    "famw.data",
     "famw.webui",
     "famw.samples",
     "famw.samples.deps",
@@ -32,5 +33,5 @@ packages = [
 "famw.samples" = "samples"
 
 [tool.setuptools.package-data]
-famw = ["webui/*"]
+famw = ["webui/*", "data/*"]
 "famw.samples" = ["*/*"]

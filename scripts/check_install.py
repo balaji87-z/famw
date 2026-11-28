@@ -49,6 +49,10 @@ def main() -> int:
         code = cli.main(["ioc", str(web.SAMPLES_DIR / "ioc" / "threat_report.txt")])
     check("a tool runs on an installed sample", code == 0 and "indicators found" in out.getvalue())
 
+    from famw import domains
+
+    check("the public suffix list is inside the package", domains.SUFFIX_LIST_FILE == package / "data" / "public_suffix_list.dat")
+    check("the public suffix list loads", domains.registrable_domain("a.b.example.co.uk") == "example.co.uk" and len(domains.suffix_list().rules) > 5000)
     check("the samples are inside the package", web.SAMPLES_DIR == package / "samples")
     for entries in web.SAMPLES.values():
         for relative, _ in entries:

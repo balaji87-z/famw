@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import bisect
 import csv
+import functools
 import io
 import ipaddress
 import json
@@ -18,6 +19,8 @@ import re
 import sys
 from dataclasses import asdict, dataclass
 from urllib.parse import urlsplit
+
+from famw.domains import suffix_list
 
 TYPES = ("url", "domain", "ipv4", "ipv6", "email", "md5", "sha1", "sha256", "sha512", "cve")
 TYPE_TITLES = {
@@ -33,36 +36,34 @@ TYPE_TITLES = {
     "cve": "CVE numbers",
 }
 
-COUNTRY_TLDS = """
-ac ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bm bn bo br bs bt bw by bz
-ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg er es et eu fi fj fk
-fm fo fr ga gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir
-is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mg mh mk
-ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl
-pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sk sl sm sn so sr ss st su sv sx sy sz tc
-td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug uk us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw
-"""
-GENERIC_TLDS = """
-com net org info biz edu gov mil int pro xyz top online site club shop store tech app dev live life world
-today news blog cloud link click download stream win bid loan men work party review trade date racing
-science faith cricket webcam gdn icu cyou buzz rest bar monster quest sbs cfd lol pics mom zip mov vip fun
-space website wiki art agency email digital network systems solutions services support group company
-center media social video studio design finance money bank pay tokyo london nyc berlin asia africa cat tel
-mobi jobs travel museum aero coop onion page one best host press run team tools zone global plus security
-support software email exchange market trading capital fund cash credit express delivery direct chat
-help guru ninja rocks expert consulting marketing management international education academy institute
-health care clinic legal law tax games game bet casino poker porn sex xxx adult dating gold black red blue
-pink green kim ltd llc inc gmbh sarl country stream accountant accountants lat ink cam skin bond homes
-autos beauty hair boats yachts motorcycles lifestyle bio eco earth city town land house farm cafe bar pub
-"""
 # Not real public endings, but common for internal hosts and in documentation.
-SPECIAL_TLDS = "example test local internal lan"
-KNOWN_TLDS = frozenset((COUNTRY_TLDS + GENERIC_TLDS + SPECIAL_TLDS).split())
+SPECIAL_TLDS = frozenset("example test local internal lan".split())
 
-# Endings that are real domain endings but far more often a file extension
-# (setup.sh, README.md, payload.zip). A name ending in one of these only counts
-# as a domain when the text marks it as one: written defanged, or used in a URL.
-FILE_LIKE_TLDS = frozenset("py sh md rs so pl ps cc pm ml mk sc zip mov".split())
+
+@functools.lru_cache(maxsize=1)
+def known_tlds() -> frozenset[str]:
+    """Every ending a domain can have: the top-level domains in the bundled Public Suffix List."""
+    return suffix_list().tlds | SPECIAL_TLDS
+
+
+# Endings that are real domain endings but far more often something else: a
+# file extension (setup.sh, README.md, payload.zip, update.cab), a word in
+# code (os.name, file.read, array.map) or the tail of an app identifier
+# (com.bank.android). A name ending in one of these only counts as a domain
+# when the text marks it as one: written defanged, or used in a URL.
+#
+# The second group was measured, not guessed: each ending in it turned up at
+# least five times as a false match in 15 MB of Python and JavaScript source,
+# or as file and app names in public indicator lists.
+AMBIGUOUS_TLDS = frozenset(
+    """
+    py sh md rs so pl ps cc pm ml mk sc zip mov
+
+    name read call open next search data map seek fire abc compare select target style save now pid eat
+    events new family parts report day discover shell total free menu show foo dot delta
+    cab android mobile prod java dds docs
+    """.split()
+)
 
 INTERNAL_NETWORKS = tuple(
     ipaddress.ip_network(block)
@@ -169,11 +170,9 @@ def is_internal(address: str) -> bool:
 def _valid_domain(name: str, marked_as_domain: bool) -> bool:
     labels = name.split(".")
     ending = labels[-1]
-    if ending.startswith("xn--"):
-        return True
-    if ending not in KNOWN_TLDS:
+    if ending not in known_tlds():
         return False
-    if ending in FILE_LIKE_TLDS and not marked_as_domain:
+    if ending in AMBIGUOUS_TLDS and not marked_as_domain:
         return False
     return not all(label.isdigit() for label in labels[:-1])
 
@@ -239,7 +238,7 @@ def extract(text: str, include_internal: bool = False) -> list[Indicator]:
 
     remaining = "".join(blanked)
     for match in EMAIL.finditer(remaining):
-        if match.group(1).rsplit(".", 1)[-1].lower() in KNOWN_TLDS:
+        if match.group(1).rsplit(".", 1)[-1].lower() in known_tlds():
             collector.add("email", match.group(0).lower(), match.start())
             blank(match.start(), match.end())
 

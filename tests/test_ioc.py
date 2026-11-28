@@ -81,6 +81,32 @@ class DomainTests(unittest.TestCase):
         self.assertEqual(values("panel at evil[.]sh", "domain"), ["evil.sh"])
         self.assertEqual(values("panel at http://get.evil.zip/x", "domain"), ["get.evil.zip"])
 
+    def test_rare_endings_are_known_from_the_public_suffix_list(self):
+        text = "c2 at ldrpanel.casa, uploads.shanatan.moe, www.bibou-surf.ovh and loadmercedes.beer; mail ops@betoracle.tips"
+        self.assertEqual(values(text, "domain"), ["ldrpanel.casa", "uploads.shanatan.moe", "www.bibou-surf.ovh", "loadmercedes.beer"])
+        self.assertEqual(values(text, "email"), ["ops@betoracle.tips"])
+        self.assertGreater(len(ioc.known_tlds()), 1400)
+
+    def test_endings_that_do_not_exist_are_not_domains(self):
+        self.assertEqual(values("see config.notarealending and module.zzz"), [])
+
+    def test_endings_in_other_scripts_must_exist_too(self):
+        self.assertEqual(values("mail.example.xn--p1ai and mail.example.xn--zzzzzz", "domain"), ["mail.example.xn--p1ai"])
+
+    def test_words_from_code_and_app_names_are_not_domains(self):
+        text = "os.name, fsrc.read(), array.map(fn), datetime.datetime.now, update.cab, com.bank.android, Main.java"
+        self.assertEqual(values(text), [])
+
+    def test_an_ending_that_is_also_a_code_word_counts_when_marked(self):
+        text = "beacons to systeminfo.myftp[.]name and http://cvv2.name/gate.php"
+        self.assertEqual(sorted(values(text, "domain")), ["cvv2.name", "systeminfo.myftp.name"])
+
+    def test_every_ambiguous_ending_is_a_real_one(self):
+        self.assertEqual(ioc.AMBIGUOUS_TLDS - ioc.known_tlds(), set())
+
+    def test_documentation_and_internal_endings_still_count(self):
+        self.assertEqual(values("db01.corp.internal and files.example", "domain"), ["db01.corp.internal", "files.example"])
+
     def test_email_domain_is_not_listed_as_a_separate_domain(self):
         found = ioc.extract("mail boss@corp-mail.example now")
         self.assertEqual([(i.type, i.value) for i in found], [("email", "boss@corp-mail.example")])

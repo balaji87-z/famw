@@ -166,8 +166,13 @@ Limits to know about:
   lookalike check matched 27; another 218 were plain pages on free hosting
   platforms, which the tool only notes at low severity because honest sites
   use those platforms too.
-- Domain splitting uses a short built-in list of endings such as `co.uk`, not
-  the full public suffix list, so rare endings can be split wrongly.
+- Where a registry's part of a name ends (`co.uk`, `com.kw`, `k12.ca.us`) comes
+  from a bundled copy of the [Public Suffix List](#the-public-suffix-list),
+  so two companies under a rare country ending are told apart. Only the
+  list's registry section is used. Endings run by companies, such as `uk.com`
+  or `github.io`, are not: two different sites under `uk.com` count as one
+  domain, and hosting platforms come from famw's own list of 44 (see
+  `famw/domains.py`).
 - The emails in `samples/phish/` are made up for testing. They use reserved
   example domains and addresses.
 
@@ -219,19 +224,39 @@ With no file name it reads standard input, so this works:
 pbpaste | python3 -m famw ioc --defang
 ```
 
-Things it deliberately leaves out: file names that look like domains
-(`setup.sh`, `README.md`, `payload.zip`) unless the text writes them defanged
-or uses them in a URL, version numbers that look like IP addresses
-(`version 1.2.0.4`, `10.0.19045.3803`), and clock times that look like IPv6.
+A name counts as a domain when its ending is a real top-level domain: all
+1,446 in the bundled [Public Suffix List](#the-public-suffix-list), plus
+`.example`, `.test`, `.local`, `.internal` and `.lan`, which reports and
+internal hosts use.
+
+Things it deliberately leaves out: version numbers that look like IP
+addresses (`version 1.2.0.4`, `10.0.19045.3803`), clock times that look like
+IPv6, and names whose ending is a real top-level domain but far more often
+something else. There are 55 such endings: file extensions (`setup.sh`,
+`README.md`, `payload.zip`, `update.cab`, `Main.java`), words in code
+(`os.name`, `file.read`, `array.map`) and the tail of app identifiers
+(`com.bank.android`). A name ending in one of them is listed only when the
+text marks it as a domain, by writing it defanged (`evil[.]name`) or using it
+in a URL. The full list is `AMBIGUOUS_TLDS` in `famw/ioc.py`.
 
 Limits to know about:
 
 - It extracts; it does not judge. A domain in the output is a domain that was
   mentioned, not a domain that is known to be bad. A report that names
   `google.com` as the thing being imitated will list `google.com`.
-- Domain endings are checked against a built-in list of about 440 endings,
-  not the full official list of about 1,400. A domain with a rare ending is
-  missed; if it is part of a URL, the URL is still listed.
+- A real domain with one of the 55 ambiguous endings, written plainly
+  (`cvv2.name`), is missed. That is the price of not listing `os.name` from
+  every code snippet. If it is part of a URL, the URL and the domain are both
+  listed.
+- Code still produces false matches on endings that are mostly domains:
+  `socket.io`, `self.id`, `System.Net`. Read the domain list of a report that
+  quotes code with that in mind.
+- The 55 endings were chosen by measurement on 28 November 2026. Against the
+  earlier built-in list of about 440 endings, the full list found 115 more
+  domains across 48 endings (`.casa`, `.ooo`, `.ovh`, `.moe` and others) in 190
+  of Palo Alto Unit 42's public indicator files, and added 20 false matches
+  in 5 MB of Python and JavaScript source, where the 440-ending list already
+  made 534.
 - A 32-character hex string is called an MD5 hash even if it is really
   something else of the same shape, such as an ID.
 - Checked against real data once: on the OpenPhish public feed of 27 November
@@ -550,3 +575,20 @@ Limits to know about:
 - `samples/jwt/*.jwt` are made up; `scripts/make_sample_jwt.py` writes them.
   The samples deliberately include an unsigned token, a token signed with
   `secret`, and one whose header tries to redirect the key lookup.
+
+## The Public Suffix List
+
+`famw/data/public_suffix_list.dat` is a copy of the
+[Public Suffix List](https://publicsuffix.org), maintained by Mozilla and the
+community: the list browsers use to tell where a registry's part of a domain
+name ends. `famw phish` uses it to split names and `famw ioc` uses it to know
+which endings exist. It is read from the file on this machine; nothing is
+fetched when the tools run.
+
+- Snapshot: 2026-11-27 (the `VERSION` line at the top of the file).
+- It is included unchanged and is licensed under the
+  [Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/), as the notice at
+  the top of the file says. That licence covers that one file only.
+- The list changes every few weeks. `python3 scripts/update_public_suffix_list.py`
+  fetches the current one. An ending added after the snapshot is not known
+  until then.
