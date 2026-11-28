@@ -8,6 +8,7 @@ Python, no packages to install.
 | `famw phish` | Checks a saved email for signs of phishing |
 | `famw logs` | Finds attacks in a web server access log |
 | `famw ioc` | Pulls IPs, domains, URLs, hashes and CVE numbers out of any text |
+| `famw deps` | Checks a lockfile for vulnerable or malicious package versions |
 
 ## Running it
 
@@ -29,6 +30,9 @@ Run the tests with:
 ```sh
 python3 -m unittest discover -s tests -t .
 ```
+
+The tests do not use the network. Set `FAMW_LIVE=1` to also run the ones that
+talk to real services.
 
 ## `famw phish`: phishing email analyzer
 
@@ -164,6 +168,70 @@ Limits to know about:
 - Checked against real data once: on the OpenPhish public feed of 27 November
   2026 it returned all 300 URLs exactly and listed all 289 hostnames.
   `samples/ioc/threat_report.txt` is made up.
+
+## `famw deps`: dependency checker
+
+Give it an npm `package-lock.json` (lockfile versions 1, 2 and 3) or a Python
+`requirements.txt` with exact versions (`name==1.2.3`). It asks the public
+[OSV database](https://osv.dev) about every exact version in the file and
+reports the ones with known vulnerabilities or reported as malicious.
+
+```
+$ python3 -m famw deps samples/deps/package-lock.json
+Dependency check: samples/deps/package-lock.json
+  8 npm package versions checked against osv.dev, 6 with known problems
+  1 entry not checked:
+    - @acme/internal-ui 2.4.1: comes from npm.acme.example, not the public npm registry
+
+flatmap-stream 0.1.1  (indirect)  [MALICIOUS]
+  malicious  MAL-2025-20690
+             Malicious code in flatmap-stream (npm)
+  ...
+  what to do: remove it, and treat any secret on a machine that installed it as stolen
+
+minimist 1.2.0  (indirect, dev only)  [CRITICAL]
+  critical   GHSA-xvch-5gv4-984h  CVE-2021-44906
+             Prototype Pollution in minimist
+             fixed in: 1.2.6
+  ...
+  what to do: upgrade to 1.2.6 or later (nothing is known against 1.2.6)
+
+lodash 4.17.15  (direct)  [HIGH]
+  ...
+  what to do: upgrade past 4.18.0; that version fixes these but has 1 other known problem, so take the newest release
+```
+
+For each affected package it shows whether you depend on it directly, whether
+it is only used for development, the worst three advisories (`--all` lists
+every one), and the version that fixes each. The suggested upgrade is itself
+looked up, so the tool tells you when that version has newer problems of its
+own.
+
+Options: `--min-severity high` to hide lesser problems, `--no-dev` to leave
+out development-only packages, `--all`, `--json`.
+
+This tool needs internet access, and it sends package names and versions to
+`api.osv.dev`. Packages that the lockfile says came from somewhere other than
+the public npm registry are not sent, so the names of private packages stay
+private; they are listed as not checked.
+
+Limits to know about:
+
+- It reports what is known. A package version with no advisory is not proven
+  safe, and a malicious version is only flagged once someone has reported it.
+- It does not check whether your code actually uses the vulnerable part of a
+  package.
+- `requirements.txt` entries without an exact version (`flask>=2`) cannot be
+  checked and are listed as skipped. If nothing in a file can be checked, the
+  tool says so and exits with `2` instead of calling the file clean.
+- Only npm lockfiles and `requirements.txt` are read. `yarn.lock`,
+  `pnpm-lock.yaml` and `poetry.lock` are not.
+- The severity level is the one the advisory database gives. Advisories with
+  only a CVSS 4.0 score and no stated level show as "unrated".
+- Checked on 27 November 2026 against `npm audit` on the sample lockfile: both
+  flag the same six packages with the same number of advisories each, apart
+  from the malicious-package record, which only OSV has. Two real project
+  lockfiles (226 and 147 packages) came back clean in both tools.
 
 ## `famw logs`: web log attack finder
 

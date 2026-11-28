@@ -1,0 +1,8 @@
+# Sample requirements file for famw (old versions on purpose).
+requests==2.19.0
+Flask==0.12.2
+urllib3==1.24.1 \
+    --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000
+idna==3.10
+jinja2>=2.10
+-r more-requirements.txt
