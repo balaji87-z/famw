@@ -156,7 +156,7 @@ Limits to know about:
 - It extracts; it does not judge. A domain in the output is a domain that was
   mentioned, not a domain that is known to be bad. A report that names
   `google.com` as the thing being imitated will list `google.com`.
-- Domain endings are checked against a built-in list of about 480 endings,
+- Domain endings are checked against a built-in list of about 440 endings,
   not the full official list of about 1,400. A domain with a rare ending is
   missed; if it is part of a URL, the URL is still listed.
 - A 32-character hex string is called an MD5 hash even if it is really
