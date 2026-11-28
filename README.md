@@ -10,6 +10,7 @@ Python, no packages to install.
 | `famw ioc` | Pulls IPs, domains, URLs, hashes and CVE numbers out of any text |
 | `famw deps` | Checks a lockfile for vulnerable or malicious package versions |
 | `famw headers` | Grades a website's security headers, cookies and HTTPS setup |
+| `famw jwt` | Reads a JSON Web Token and reports what is wrong with it |
 
 ## Running it
 
@@ -361,3 +362,82 @@ Limits to know about:
 - `samples/logs/access.log` is made up (`scripts/make_sample_log.py` writes
   it). The tool was also run against a real log from Python's built-in web
   server, but not yet against a production nginx or Apache log.
+
+## `famw jwt`: JWT inspector
+
+Give it a JSON Web Token: the token itself, a file holding one, or `-` to read
+one from standard input. Anything around the token (a `Bearer` prefix, a line
+from a log, a field in a JSON response) is ignored. It works offline and never
+contacts the service that issued the token.
+
+```
+$ python3 -m famw jwt samples/jwt/weak_secret.jwt
+JWT check: samples/jwt/weak_secret.jwt
+Algorithm: HS256   Signature: 32 bytes, verified
+
+Header
+  alg           HS256
+  typ           JWT
+
+Payload
+  sub           2002  <- who it is about
+  email         user@example.com
+  api_key       live_51H0redacted
+  iat           1794560400 (2026-11-13 09:00:00 UTC)  <- issued at
+
+Findings (5)
+  [HIGH  ] The signing secret is guessable: 'secret'
+           It was found by trying 74 common secrets, so anyone can mint valid tokens.
+           fix: Sign with at least 32 random bytes from a password manager or secrets store, and rotate now.
+  [HIGH  ] The token never expires
+           There is no 'exp' claim, so a stolen copy keeps working until the key changes.
+           fix: Set 'exp' to a short lifetime, minutes for an access token, and use a refresh token for the rest.
+  [HIGH  ] The payload carries a secret-looking claim: api_key
+  ...
+```
+
+What it checks:
+
+- **The signature.** `alg: none`, a missing `alg`, an empty signature section,
+  and an algorithm name it does not recognise.
+- **The secret.** For `HS256`, `HS384` and `HS512` it tries a built-in list of
+  74 common secrets (`secret`, `changeme`, `your-256-bit-secret` and the
+  like). If one of them signs the token, anyone can mint valid tokens.
+  `--wordlist FILE` uses your own list instead; `--no-crack` skips this.
+  `--secret SECRET` checks the signature against a secret you already have.
+- **Header fields that pick the key.** `jku`, `x5u`, `jwk` and `x5c` all tell
+  the verifier where to find the key. A verifier that trusts them lets whoever
+  holds the token choose the key that checks it.
+- **The key id.** A `kid` containing `../`, a null byte, shell characters or
+  SQL keywords is someone trying to make the verifier read a file, run a
+  command or change a query.
+- **Lifetime.** No `exp` at all, an `exp` already passed, a lifetime longer
+  than a day, an `iat` in the future, an `nbf` not reached yet, and time
+  claims written as text instead of numbers.
+- **What the payload carries.** Claim names that look like a password, an API
+  key, a card number or a national id, at any depth. A JWT payload is base64,
+  not encryption: anyone holding the token can read it.
+- **Replay protection.** A missing `iss`, `aud` or `jti`.
+
+Findings are high, medium, low or information, worst first. The command exits
+with `1` when anything high or medium was found.
+
+`RS256`, `PS256`, `ES256` and `EdDSA` signatures are reported but not checked:
+that needs the issuer's public key and a cryptography library, and famw uses
+only what comes with Python.
+
+Limits to know about:
+
+- It reads the token. It cannot tell you whether the service that issued it
+  actually checks the signature, the expiry or the audience. A token with no
+  findings can still be accepted by a server that verifies nothing, and the
+  only way to know is to test the server.
+- Guessing the secret only covers the built-in list or the list you give it.
+  Nothing found means nothing in that list matched, not that the secret is
+  strong. For a real attempt use hashcat mode 16500 with a large wordlist.
+- The secret-in-payload check matches claim names, not values. A secret stored
+  under a harmless name such as `data` is missed.
+- Expiry is judged against this machine's clock in UTC.
+- `samples/jwt/*.jwt` are made up; `scripts/make_sample_jwt.py` writes them.
+  The samples deliberately include an unsigned token, a token signed with
+  `secret`, and one whose header tries to redirect the key lookup.
