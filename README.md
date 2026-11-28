@@ -9,6 +9,7 @@ Python, no packages to install.
 | `famw logs` | Finds attacks in a web server access log |
 | `famw ioc` | Pulls IPs, domains, URLs, hashes and CVE numbers out of any text |
 | `famw deps` | Checks a lockfile for vulnerable or malicious package versions |
+| `famw headers` | Grades a website's security headers, cookies and HTTPS setup |
 
 ## Running it
 
@@ -232,6 +233,67 @@ Limits to know about:
   flag the same six packages with the same number of advisories each, apart
   from the malicious-package record, which only OSV has. Two real project
   lockfiles (226 and 147 packages) came back clean in both tools.
+
+## `famw headers`: security header grader
+
+Give it a web address. It fetches the page the way a browser would, follows
+redirects, and grades the protections the server switches on. It sends a few
+ordinary GET requests and nothing else, so it is safe to point at any site.
+
+```
+$ python3 -m famw headers example.com
+Security headers: https://example.com
+Grade: F (20/100)
+
+  FAIL  Content-Security-Policy  (-25)
+        missing, so the browser will run any script an attacker manages to inject
+        fix: start from  Content-Security-Policy: default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'  and loosen it only where the site breaks
+  FAIL  Strict-Transport-Security  (-20)
+        missing, so a first visit over HTTP can be intercepted before the redirect
+        fix: add  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  ...
+  PASS  Certificate
+        trusted, expires 2027-02-22 (86 days left)
+```
+
+What it checks, and the most each can cost out of 100:
+
+| Check | Points | What fails it |
+| --- | --- | --- |
+| HTTPS | 100 | Page served over plain HTTP |
+| Certificate | 100 | Not trusted by browsers (expired, wrong host name, self-signed); 5 if it expires within 14 days |
+| Content-Security-Policy | 25 | Missing, report-only, or allows inline scripts, `eval()` or scripts from anywhere |
+| Strict-Transport-Security | 20 | Missing; 8 if shorter than 180 days |
+| TLS version | 20 | Connection used TLS 1.0 or 1.1 |
+| Cross-origin access | 20 | Server trusts any website that asks, with cookies included |
+| HTTP to HTTPS redirect | 15 | Plain HTTP address serves content instead of redirecting |
+| Clickjacking protection | 10 | No `X-Frame-Options` and no CSP `frame-ancestors` |
+| Cookies | 12 | Missing `Secure`, `HttpOnly` on session-like cookies, or `SameSite` |
+| X-Content-Type-Options | 5 | Not `nosniff` |
+| Referrer-Policy | 5 | Missing or a value that leaks full addresses |
+| Software details | 5 | `Server` or `X-Powered-By` advertise version numbers |
+| Permissions-Policy | 2 | Missing |
+
+Grades: A is 90 or more, B 75, C 60, D 45, F below that. The command exits
+with `1` when the grade is below B; change that with `--fail-below`.
+
+Every failed check comes with the header line to add.
+
+Limits to know about:
+
+- Headers show what the server asks the browser to enforce. A perfect grade
+  does not mean the application behind it has no vulnerabilities, and a poor
+  grade does not mean it has been broken into.
+- It grades one address. Other pages on the same site, and anything behind a
+  login, can send different headers and cookies.
+- The Content Security Policy check looks for the common weaknesses only. It
+  does not prove a policy is free of bypasses.
+- It reports the TLS version this machine negotiated. It does not test
+  whether the server would also accept older versions or weak ciphers; use a
+  dedicated TLS scanner for that.
+- The scoring weights are this tool's own. Compared with Mozilla's HTTP
+  Observatory on 27 November 2026: github.com is A here (98) and A+ there;
+  example.com is F in both.
 
 ## `famw logs`: web log attack finder
 
