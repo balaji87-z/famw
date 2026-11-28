@@ -6,6 +6,7 @@ Python, no packages to install.
 | Command | What it does |
 | --- | --- |
 | `famw phish` | Checks a saved email for signs of phishing |
+| `famw logs` | Finds attacks in a web server access log |
 
 ## Running it
 
@@ -87,3 +88,70 @@ Limits to know about:
   the full public suffix list, so rare endings can be split wrongly.
 - The emails in `samples/phish/` are made up for testing. They use reserved
   example domains and addresses.
+
+## `famw logs`: web log attack finder
+
+Give it one or more nginx or Apache access logs (the usual "combined" or
+"common" format; `.gz` files and `-` for standard input also work). It groups
+what it finds by client address, worst first.
+
+```
+$ python3 -m famw logs samples/logs/access.log
+Web log check: samples/logs/access.log
+  643 requests from 66 addresses, 24 Nov 2026 01:05 to 24 Nov 2026 21:55 (UTC)
+
+Addresses with attack activity: 5 (5 high)
+
+203.0.113.9  [HIGH]  62 requests
+  Password guessing [high]: 61 login attempts, mostly on /wp-login.php; busiest: 61 in 5 min from 24 Nov 10:14
+      answers: 60 x 200, 1 x 302
+      possible successful login: answer changed to 302 at 24 Nov 10:17:03 after 60 x 200
+
+203.0.113.140  [HIGH]  31 requests
+  Probing for sensitive files [high]: 8 requests, on /.env, /.git/config, /.aws/credentials
+      server answered with success, so these may be exposed: /backup.sql
+  ...
+```
+
+What it recognises:
+
+- **Password guessing.** Many login attempts from one address inside a short
+  window (10 in 5 minutes by default). A login attempt is a `POST` to a login
+  address such as `/login` or `/wp-login.php`, or any request answered `401`.
+  If the answer changes after a long run of identical ones, it says a login
+  may have succeeded.
+- **Injection attempts** in the requested address: SQL injection, cross-site
+  scripting, path traversal and command injection. The address is URL-decoded
+  twice first, so double-encoded payloads are caught.
+- **Known exploits**, such as Log4Shell (also when it is sent in the browser
+  string), the Apache `cgi-bin` traversal and old router bugs.
+- **Probing for sensitive files** such as `/.env`, `/.git/` and database
+  backups. This becomes high severity when the server answered with success,
+  because the file may really be exposed.
+- **Scanners**: tools that name themselves in the browser string (sqlmap,
+  nikto, nuclei and others), and any address that asks for 20 or more
+  different addresses that do not exist.
+
+Injection findings are medium severity when every request was refused and high
+when at least one got a success answer.
+
+Useful options: `--login-threshold`, `--window` (minutes), `--scan-threshold`,
+`--top` (how many addresses to show).
+
+Limits to know about:
+
+- It only sees what the log records. The body of a `POST` is not logged, so
+  attacks sent in a form are invisible, and so is which password was tried.
+- A success answer does not prove an attack worked, and a redirect after many
+  failed logins does not prove a break-in. Both are leads to check.
+- Matching is by pattern, so unusual payloads are missed and an odd but
+  harmless address can be flagged.
+- Everything behind one shared address (an office, a proxy, a CDN) is counted
+  as one client. If your server sits behind a proxy, log the real client
+  address first.
+- Password guessing spread slowly across many addresses stays under the
+  per-address threshold.
+- Times with no time zone in the log are read as UTC.
+- `samples/logs/access.log` is made up (`scripts/make_sample_log.py` writes
+  it). The tool was also run against a real log from Python's built-in web
+  server, but not yet against a production nginx or Apache log.

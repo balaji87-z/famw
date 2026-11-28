@@ -159,6 +159,16 @@ class LinkTests(unittest.TestCase):
         self.assertIn("link-ip", codes(report))
         self.assertEqual(report.links[0].host, "203.0.113.7")
 
+    def test_proofpoint_and_google_wrappers_are_unwrapped(self):
+        self.assertEqual(
+            phish.unwrap_url("https://urldefense.com/v3/__http://203.0.113.7/pay__;!!AbC!xyz$"),
+            "http://203.0.113.7/pay",
+        )
+        self.assertEqual(
+            phish.unwrap_url("https://www.google.com/url?q=http://evil.example/a&sa=D"), "http://evil.example/a"
+        )
+        self.assertEqual(phish.unwrap_url("https://example.org/?url=http://x.example"), "https://example.org/?url=http://x.example")
+
     def test_punycode_port_and_risky_ending(self):
         report = self.report_for(
             '<a href="https://xn--pypal-4ve.example/">a</a>'

@@ -9,9 +9,9 @@ from __future__ import annotations
 import argparse
 import sys
 
-from famw import __version__, phish
+from famw import __version__, phish, weblog
 
-TOOLS = (phish,)
+TOOLS = (phish, weblog)
 
 
 def build_parser() -> argparse.ArgumentParser:
