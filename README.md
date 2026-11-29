@@ -100,8 +100,10 @@ Limits to know about:
   or use the command line.
 - The pictures need JavaScript. Without it the page says so and points at the
   command line.
-- The layout was checked in Chromium at desktop and phone widths, in both
-  themes. It has not been checked in Firefox or Safari.
+- The page was checked in three browser engines at desktop and phone widths,
+  in both themes: Chromium on macOS and Linux, and Firefox and WebKit (the
+  engine inside Safari) as the Linux builds Playwright ships. Safari itself,
+  Firefox on macOS or Windows, and screen readers have not been checked.
 
 ## `famw phish`: phishing email analyzer
 
