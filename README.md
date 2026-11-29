@@ -1,5 +1,7 @@
 # famw
 
+[![tests](https://github.com/balaji87-z/famw/actions/workflows/tests.yml/badge.svg)](https://github.com/balaji87-z/famw/actions/workflows/tests.yml)
+
 Small security tools for everyday analyst work. One command per tool, plain
 Python, no packages to install. Use them from the terminal, or run
 `famw web` for the same tools as a page in your browser.
@@ -22,7 +24,12 @@ Python 3.10 or newer is all you need.
 python3 -m famw phish samples/phish/paypal_account_limited.eml
 ```
 
-Or install the `famw` command with `pip install -e .`.
+Or install the `famw` command: `pip install .` from a copy of this
+repository, or without one:
+
+```sh
+pip install git+https://github.com/balaji87-z/famw@v1.0.0
+```
 
 Every tool takes `--json` for machine-readable output. The tools that judge
 something exit with `0` when they found nothing notable, `1` when they found
@@ -559,8 +566,11 @@ What the real logs showed:
 - Search engine and AI crawlers that replay addresses they found in
   published logs are flagged for the exploit they repeat. The browser string
   is shown with each address so you can tell.
-- The `vhost_combined` format is covered by a test with a made-up line; none
-  of the real logs uses it.
+- None of the three public logs uses the `vhost_combined` format. It was
+  checked on a test server instead: Apache 2.4 with two sites and Debian's
+  `vhost_combined` definition, sent 65 requests over IPv4 and IPv6, including
+  ones that are not HTTP at all. Every line was read, and the report was the
+  same as the one from the plain `combined` log of the same requests.
 
 ## `famw jwt`: JWT inspector
 

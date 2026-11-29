@@ -48,6 +48,33 @@ class ParsingTests(unittest.TestCase):
         entry = weblog.parse_line("www.shop.example:443 " + log_line(ip="203.0.113.9", request="GET /.env HTTP/1.1", status=404))
         self.assertEqual((entry.ip, entry.path, entry.status, entry.agent), ("203.0.113.9", "/.env", 404, BROWSER))
 
+    def test_lines_a_real_apache_wrote_in_vhost_combined(self):
+        # Copied from the log of Apache 2.4.67 with two virtual hosts and Debian's
+        # vhost_combined definition. The port is the site's own, not the one listened on.
+        written = [
+            'shop.localhost:80 127.0.0.1 - - [28/Nov/2026:20:41:59 -0800] "GET / HTTP/1.1" 200 228 "-" "curl/8.7.1"',
+            'blog.localhost:80 ::1 - - [28/Nov/2026:20:42:14 -0800] "POST /wp-login.php HTTP/1.1" 200 207 "-" '
+            '"Mozilla/5.0 (X11; Linux x86_64)"',
+            'shop.localhost:80 127.0.0.1 - - [28/Nov/2026:20:42:14 -0800] "GET /search?q=<script>alert(1)</script> HTTP/1.1" '
+            '404 395 "-" "evil \\"quoted\\" agent \\\\ back"',
+            'shop.localhost:80 127.0.0.1 - - [28/Nov/2026:20:42:14 -0800] "GARBAGE" 400 446 "-" "-"',
+            'shop.localhost:80 127.0.0.1 - - [28/Nov/2026:20:42:14 -0800] "GET /a b" 400 446 "-" "-"',
+        ]
+        read = [weblog.parse_line(line) for line in written]
+        self.assertEqual(
+            [(entry.ip, entry.method, entry.target, entry.status) for entry in read],
+            [
+                ("127.0.0.1", "GET", "/", 200),
+                ("::1", "POST", "/wp-login.php", 200),
+                ("127.0.0.1", "GET", "/search?q=<script>alert(1)</script>", 404),
+                ("127.0.0.1", "", "GARBAGE", 400),
+                ("127.0.0.1", "", "GET /a b", 400),
+            ],
+        )
+        self.assertEqual(read[0].agent, "curl/8.7.1")
+        self.assertEqual(read[2].agent, 'evil \\"quoted\\" agent \\\\ back')
+        self.assertEqual(read[0].time.utcoffset().total_seconds(), -8 * 3600)
+
     def test_ipv6_client_addresses(self):
         for address in ("2001:db8::1", "2001:db8:85a3::8a2e:370:7334", "::1"):
             entry = weblog.parse_line(log_line(ip=address))
