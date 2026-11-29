@@ -662,3 +662,10 @@ table and the worst-case vectors of the
 [reference calculator](https://github.com/FIRSTdotorg/cvss-v4-calculator)
 that FIRST publishes. Those come under a BSD 2-Clause licence, and the notice
 is kept at the top of that file; it covers that one file only.
+
+## Licence
+
+famw is released under the [MIT licence](LICENSE): you may use, change and
+share it, as long as the copyright notice stays with it. Two bundled files
+keep their own licences, described above: the Public Suffix List (MPL 2.0)
+and the CVSS 4.0 score table in `famw/cvss4.py` (BSD 2-Clause).

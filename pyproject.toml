@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,10 @@ name = "famw"
 version = "1.0.0"
 description = "Small security tools for everyday analyst work"
 readme = "README.md"
+# famw itself is MIT. The other two cover one bundled file each: the Public
+# Suffix List (MPL-2.0) and the CVSS 4.0 table in famw/cvss4.py (BSD-2-Clause).
+license = "MIT AND MPL-2.0 AND BSD-2-Clause"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = []
 

@@ -32,6 +32,7 @@ README used to list as limits, and adds the checks that keep it working.
 - Tests run on GitHub for every push and pull request, on Python 3.10 to
   3.15, and a second job installs famw and checks the installed copy with
   `scripts/check_install.py`.
+- A licence: famw is under the MIT licence (`LICENSE`).
 - This changelog.
 
 ### Changed
