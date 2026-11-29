@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from famw import deps
+from famw import cvss4, deps
 from famw.cli import build_parser
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples" / "deps"
@@ -230,6 +230,60 @@ class SeverityTests(unittest.TestCase):
             with self.subTest(vector=vector):
                 self.assertEqual(deps.cvss3_base_score(vector), score)
 
+    def test_cvss_4_scores_match_the_reference_calculator(self):
+        # Each number is what the Red Hat/FIRST calculator and the "cvss" Python library both give.
+        published = {
+            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N": 9.3,
+            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H": 10.0,
+            "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N": 8.5,
+            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N": 5.3,
+            "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N": 8.2,
+            "CVSS:4.0/AV:N/AC:H/AT:N/PR:L/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N": 2.3,
+            "CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:A/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N": 1.0,
+            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N": 8.7,
+            # Exploit maturity lowers the score.
+            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:P": 8.9,
+            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:U": 8.1,
+            # Environmental metrics replace the base ones.
+            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N/MSI:S": 8.9,
+            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/CR:L/IR:L/AR:L/MAV:L": 7.1,
+            # Lands exactly on 5.45, which rounds up. Binary arithmetic gets 5.4 here.
+            "CVSS:4.0/AV:A/AC:H/AT:N/PR:L/UI:A/VC:H/VI:N/VA:N/SC:N/SI:N/SA:H"
+            "/E:X/CR:M/IR:L/MVC:N/MVA:H/MSC:X/MSA:X/AU:N": 5.5,
+            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N": 0.0,
+        }
+        for vector, score in published.items():
+            with self.subTest(vector=vector):
+                self.assertEqual(cvss4.score(vector), score)
+
+    def test_cvss_4_table_is_whole(self):
+        self.assertEqual(len(cvss4.TABLE), 270)
+        self.assertTrue(all(0 < value <= 10 for value in cvss4.TABLE.values()))
+        base = "CVSS:4.0/" + "/".join(f"{name}:{values[0]}" for name, values in cvss4.BASE.items())
+        for name, values in {**cvss4.BASE, **cvss4.OPTIONAL}.items():
+            for value in values:
+                vector = base.replace(f"/{name}:{values[0]}", f"/{name}:{value}") if name in cvss4.BASE else f"{base}/{name}:{value}"
+                with self.subTest(vector=vector):
+                    self.assertIsInstance(cvss4.score(vector), float)
+
+    def test_cvss_4_vectors_that_are_not_valid(self):
+        good = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
+        for vector in [
+            "",
+            "nonsense",
+            "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            good.replace("CVSS:4.0", "CVSS:4.1"),
+            good.replace("/AT:N", ""),
+            good.replace("AV:N", "AV:Q"),
+            good.replace("AV:N", "AV:"),
+            good + "/AV:N",
+            good + "/ZZ:N",
+            good + "/MSC:S",
+            good + "/E",
+        ]:
+            with self.subTest(vector=vector):
+                self.assertIsNone(cvss4.score(vector))
+
     def test_vectors_this_tool_cannot_score(self):
         self.assertIsNone(deps.cvss3_base_score("CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"))
         self.assertIsNone(deps.cvss3_base_score("CVSS:3.1/AV:N"))
@@ -243,6 +297,24 @@ class SeverityTests(unittest.TestCase):
         scored = advisory("PYSEC-1", "x", severity=None, vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
         self.assertEqual(deps.severity_of(scored), ("critical", 9.8))
         self.assertEqual(deps.severity_of(advisory("PYSEC-1", "x", severity=None)), ("unrated", None))
+
+    def test_a_cvss_4_score_rates_an_advisory_that_has_nothing_else(self):
+        vector_4 = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"
+        record = advisory("PYSEC-2", "x", severity=None)
+        record["severity"] = [{"type": "CVSS_V4", "score": vector_4}]
+        self.assertEqual(deps.severity_of(record), ("high", 8.7))
+        # A 3.x score is used when the record has both, whichever comes first.
+        vector_3 = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+        for order in ([("CVSS_V3", vector_3), ("CVSS_V4", vector_4)], [("CVSS_V4", vector_4), ("CVSS_V3", vector_3)]):
+            record["severity"] = [{"type": kind, "score": vector} for kind, vector in order]
+            self.assertEqual(deps.severity_of(record), ("high", 7.5))
+        # The level the database states still wins; the score is shown beside it.
+        stated = advisory("GHSA-2", "x", severity="MODERATE")
+        stated["severity"] = [{"type": "CVSS_V4", "score": vector_4}]
+        self.assertEqual(deps.severity_of(stated), ("moderate", 8.7))
+        # A vector that cannot be read leaves the advisory unrated instead of guessing.
+        record["severity"] = [{"type": "CVSS_V4", "score": "CVSS:4.0/AV:N"}]
+        self.assertEqual(deps.severity_of(record), ("unrated", None))
 
 
 class CheckTests(unittest.TestCase):

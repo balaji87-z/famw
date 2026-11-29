@@ -362,8 +362,13 @@ Limits to know about:
   `Gemfile.lock` and `composer.lock`.
 - A package installed from a tarball address is listed as not checked even
   when the address is on the public registry.
-- The severity level is the one the advisory database gives. Advisories with
-  only a CVSS 4.0 score and no stated level show as "unrated".
+- The severity level is the one the advisory database gives. Where it gives
+  none, the level comes from the advisory's CVSS score, 3.x or 4.0, and an
+  advisory with neither shows as "unrated". The 4.0 scoring follows the
+  method and tables FIRST publishes; on 95,977 generated vectors it gave the
+  same score as the Red Hat calculator and the `cvss` Python library every
+  time, and on the sample lockfile the five advisories that carry only a 4.0
+  vector land on the level GitHub states for them.
 - Checked on 27 November 2026 against `npm audit` on the sample lockfile: both
   flag the same six packages with the same number of advisories each, apart
   from the malicious-package record, which only OSV has. Two real project

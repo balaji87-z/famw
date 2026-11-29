@@ -25,6 +25,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
+from famw import cvss4
+
 OSV_API = "https://api.osv.dev/v1"
 BATCH_SIZE = 500
 PUBLIC_NPM_REGISTRIES = frozenset({"registry.npmjs.org", "registry.yarnpkg.com", "registry.npmmirror.com"})
@@ -878,9 +880,14 @@ def _rating(score: float) -> str:
 def severity_of(record: dict) -> tuple[str, float | None]:
     identifiers = [record.get("id", "")] + list(record.get("aliases") or [])
     score = None
+    newer = None
     for entry in record.get("severity") or []:
         if entry.get("type") == "CVSS_V3":
             score = cvss3_base_score(entry.get("score", ""))
+        elif entry.get("type") == "CVSS_V4":
+            newer = cvss4.score(entry.get("score", ""))
+    if score is None:
+        score = newer
     if any(identifier.startswith("MAL-") for identifier in identifiers):
         return "malicious", score
     stated = str((record.get("database_specific") or {}).get("severity") or "").lower()
