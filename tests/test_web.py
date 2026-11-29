@@ -95,6 +95,50 @@ class PageTests(WebCase):
     def test_the_styles_load_nothing_from_another_site(self):
         self.assertFalse(re.search(r"url\(\s*['\"]?(https?:)?//|@import", (web.UI_DIR / "app.css").read_text(encoding="utf-8")))
 
+    def test_text_colours_are_readable_in_every_theme(self):
+        # WCAG AA asks for 4.5:1 between small text and what is behind it.
+        styles = (web.UI_DIR / "app.css").read_text(encoding="utf-8")
+        themes = [dict(re.findall(r"--([\w-]+):\s*([^;]+);", block)) for block in re.findall(r"\{[^{}]*--text-3:[^{}]*\}", styles)]
+        self.assertEqual(len(themes), 3, "dark, light, and light chosen by the system")
+        self.assertEqual(themes[1], themes[2], "the two copies of the light theme must match")
+
+        def channels(colour):
+            return [int(colour[i : i + 2], 16) for i in (1, 3, 5)]
+
+        def luminance(rgb):
+            linear = [c / 3294.6 if c <= 10 else ((c / 255 + 0.055) / 1.055) ** 2.4 for c in rgb]
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+        def contrast(front, back):
+            lighter, darker = sorted((luminance(front), luminance(back)), reverse=True)
+            return (lighter + 0.05) / (darker + 0.05)
+
+        for theme in themes[:2]:
+            for surface in ("bg", "bg-2", "bg-3", "bg-4"):
+                back = channels(theme[surface])
+                for name in ("text", "text-2", "text-3"):
+                    with self.subTest(colour=name, on=surface, value=theme[name]):
+                        self.assertGreaterEqual(contrast(channels(theme[name]), back), 4.5)
+                # A severity tag is written in its colour on a tint of the same colour.
+                for name in ("high", "medium", "low", "info", "pass"):
+                    red, green, blue, alpha = re.fullmatch(r"rgba\((\d+), (\d+), (\d+), (\.\d+)\)", theme[name + "-bg"]).groups()
+                    front = channels(theme[name])
+                    self.assertEqual(front, [int(red), int(green), int(blue)], f"{name}-bg is not a tint of {name}")
+                    tint = [f * float(alpha) + b * (1 - float(alpha)) for f, b in zip(front, back)]
+                    with self.subTest(colour=name, on=f"its tint over {surface}", value=theme[name]):
+                        self.assertGreaterEqual(contrast(front, tint), 4.5)
+
+    def test_headings_and_roles_make_sense_to_a_screen_reader(self):
+        script = (web.UI_DIR / "app.js").read_text(encoding="utf-8")
+        # One h1 per page, sections under it are h2, and h3 only appears below an h2.
+        self.assertEqual(len(re.findall(r"h\('h1[.']", script)), 2, "the overview title and the tool title")
+        self.assertIn("h('h2.section-title', title", script)
+        self.assertEqual(len(re.findall(r"h\('h3[.']", script)), 1, "only the per-kind lists inside the indicator section")
+        self.assertNotRegex(script, r"h\('h[4-6][.']")
+        # A button cannot also be a list item, and a label must not replace the text a link shows.
+        self.assertNotIn("role: 'listitem'", script)
+        self.assertNotRegex(script, r"h\('a\.brand', \{[^}]*aria-label")
+
     def test_unknown_addresses_are_not_found(self):
         for path in ("/nope", "/app.js.map", "/../web.py", "/..%2fweb.py", "/webui/app.js", "/api/nope"):
             self.assertEqual(self.request("GET", path)[0], 404, path)

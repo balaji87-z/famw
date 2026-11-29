@@ -104,8 +104,12 @@ Limits to know about:
   command line.
 - The page was checked in three browser engines at desktop and phone widths,
   in both themes: Chromium on macOS and Linux, and Firefox and WebKit (the
-  engine inside Safari) as the Linux builds Playwright ships. Safari itself,
-  Firefox on macOS or Windows, and screen readers have not been checked.
+  engine inside Safari) as the Linux builds Playwright ships. Safari itself
+  and Firefox on macOS or Windows have not been checked.
+- Every page, with every sample, passes the automated accessibility rules of
+  axe-core (WCAG 2.2 A and AA) in both themes: contrast, headings, names and
+  button sizes. Those rules catch what a program can measure; nobody has
+  used the page with a screen reader.
 
 ## `famw phish`: phishing email analyzer
 

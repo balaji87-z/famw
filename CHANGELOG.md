@@ -41,6 +41,11 @@ README used to list as limits, and adds the checks that keep it working.
   code (`.sh`, `.zip`, `.name`, `.map` and others) as domains only when the
   text marks the name as one. There were 14 before; the wider list of
   endings needed 41 more to keep code from being read as domains.
+- `famw web`: the faint text and the severity colours are darker in the
+  light theme and lighter in the dark one, so that small text meets the
+  4.5:1 contrast that WCAG AA asks for. Section titles are second-level
+  headings instead of third-level, and the narrow segments of the indicator
+  bar are at least 24 pixels wide.
 - The version is 1.0.0.
 
 ### Fixed
@@ -68,6 +73,10 @@ README used to list as limits, and adds the checks that keep it working.
   the README.
 - `famw web` in Chromium, and in the Linux builds of Firefox and WebKit that
   Playwright ships. Safari itself has not been checked.
+- `famw web` against the automated accessibility rules of axe-core, on every
+  page with every sample in both themes. It flagged 372 elements, nearly all
+  of them text contrast; all are fixed. No screen reader was used.
+- `famw logs` on a `vhost_combined` log written by a real Apache 2.4.
 
 ## 0.1.0 (2026-11-28)
 

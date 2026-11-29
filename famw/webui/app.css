@@ -25,7 +25,7 @@
   --line-2: #33373e;
   --text: #ece9e2;
   --text-2: #a8a59e;
-  --text-3: #6f6d68;
+  --text-3: #8c8982;
   --paper: #ece9e2;
   --on-paper: #0a0b0d;
   --dot: rgba(236, 233, 226, .055);
@@ -34,12 +34,12 @@
   --high: #ff5d4d;
   --medium: #ffb340;
   --low: #6aa9ff;
-  --info: #8a8f98;
+  --info: #9fa3ab;
   --pass: #3ecf8e;
   --high-bg: rgba(255, 93, 77, .1);
   --medium-bg: rgba(255, 179, 64, .1);
   --low-bg: rgba(106, 169, 255, .1);
-  --info-bg: rgba(138, 143, 152, .1);
+  --info-bg: rgba(159, 163, 171, .1);
   --pass-bg: rgba(62, 207, 142, .1);
 
   --seg-a: #ff8fb1;
@@ -57,22 +57,22 @@
   --line-2: #cbc5b6;
   --text: #191917;
   --text-2: #56544e;
-  --text-3: #8d897f;
+  --text-3: #6c685f;
   --paper: #191917;
   --on-paper: #f7f4ee;
   --dot: rgba(25, 25, 23, .07);
   --shadow: 0 1px 0 rgba(255, 255, 255, .7) inset, 0 18px 36px -26px rgba(60, 50, 30, .35);
 
-  --high: #cf3626;
-  --medium: #a86400;
-  --low: #2460c4;
-  --info: #6b6f77;
-  --pass: #13754a;
-  --high-bg: rgba(207, 54, 38, .09);
-  --medium-bg: rgba(168, 100, 0, .1);
-  --low-bg: rgba(36, 96, 196, .09);
-  --info-bg: rgba(107, 111, 119, .1);
-  --pass-bg: rgba(19, 117, 74, .1);
+  --high: #a62b1e;
+  --medium: #814d00;
+  --low: #2157b2;
+  --info: #56595f;
+  --pass: #116640;
+  --high-bg: rgba(166, 43, 30, .09);
+  --medium-bg: rgba(129, 77, 0, .1);
+  --low-bg: rgba(33, 87, 178, .09);
+  --info-bg: rgba(86, 89, 95, .1);
+  --pass-bg: rgba(17, 102, 64, .1);
 
   --seg-a: #c2255c;
   --seg-b: #6f42c1;
@@ -84,12 +84,12 @@
     color-scheme: light;
     --bg: #f3efe7; --bg-2: #faf8f3; --bg-3: #ffffff; --bg-4: #f1ede4;
     --line: #e3ded2; --line-2: #cbc5b6;
-    --text: #191917; --text-2: #56544e; --text-3: #8d897f;
+    --text: #191917; --text-2: #56544e; --text-3: #6c685f;
     --paper: #191917; --on-paper: #f7f4ee; --dot: rgba(25, 25, 23, .07);
     --shadow: 0 1px 0 rgba(255, 255, 255, .7) inset, 0 18px 36px -26px rgba(60, 50, 30, .35);
-    --high: #cf3626; --medium: #a86400; --low: #2460c4; --info: #6b6f77; --pass: #13754a;
-    --high-bg: rgba(207, 54, 38, .09); --medium-bg: rgba(168, 100, 0, .1); --low-bg: rgba(36, 96, 196, .09);
-    --info-bg: rgba(107, 111, 119, .1); --pass-bg: rgba(19, 117, 74, .1);
+    --high: #a62b1e; --medium: #814d00; --low: #2157b2; --info: #56595f; --pass: #116640;
+    --high-bg: rgba(166, 43, 30, .09); --medium-bg: rgba(129, 77, 0, .1); --low-bg: rgba(33, 87, 178, .09);
+    --info-bg: rgba(86, 89, 95, .1); --pass-bg: rgba(17, 102, 64, .1);
     --seg-a: #c2255c; --seg-b: #6f42c1; --seg-c: #0b7285;
   }
 }
@@ -592,7 +592,7 @@ details.settings[open] > summary .chev { transform: rotate(90deg); }
   background: var(--high-bg);
 }
 .errorcard svg { width: 22px; height: 22px; color: var(--high); }
-.errorcard h3 { font: 600 14px/1.3 var(--sans); }
+.errorcard h2 { font: 600 14px/1.3 var(--sans); }
 .errorcard p { margin-top: 4px; color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; }
 
 .result { display: grid; gap: 22px; }
@@ -769,7 +769,7 @@ details.settings[open] > summary .chev { transform: rotate(90deg); }
   background: var(--pass-bg);
 }
 .clean svg { width: 34px; height: 34px; color: var(--pass); }
-.clean h3 { font: 400 20px/1.2 var(--serif); }
+.clean h2 { font: 400 20px/1.2 var(--serif); }
 .clean p { margin-top: 3px; color: var(--text-2); font-size: 13px; }
 
 /* ------------------------------------------------------------- phishing */
@@ -885,7 +885,8 @@ details.settings[open] > summary .chev { transform: rotate(90deg); }
 .ioc-bar { display: flex; height: 34px; border-radius: var(--r-s); overflow: hidden; gap: 2px; }
 .ioc-seg {
   display: flex; align-items: center; justify-content: center;
-  min-width: 6px;
+  /* Each segment is a button, so it stays wide enough to press. */
+  min-width: 24px;
   border: 0; padding: 0;
   background: color-mix(in srgb, var(--text) var(--tone, 60%), var(--bg-4));
   color: var(--on-paper);
@@ -1012,7 +1013,7 @@ details.settings[open] > summary .chev { transform: rotate(90deg); }
 .sigseal.pass { border-color: color-mix(in srgb, var(--pass) 45%, var(--line)); background: var(--pass-bg); }
 .sigseal.pass .seal-ring { color: var(--pass); }
 .sigseal.medium .seal-ring { color: var(--medium); }
-.sigseal h3 { font: 400 20px/1.2 var(--serif); letter-spacing: -.01em; }
+.sigseal h2 { font: 400 20px/1.2 var(--serif); letter-spacing: -.01em; }
 .sigseal p { margin-top: 4px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
 .secret { display: inline-block; margin-top: 8px; padding: 5px 10px; border-radius: var(--r-s); background: var(--bg); border: 1px solid var(--line-2); font: 600 14px/1.3 var(--mono); color: var(--high); }
 
@@ -1082,7 +1083,7 @@ details.settings[open] > summary .chev { transform: rotate(90deg); }
 .principles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin-top: 30px; border: 1px solid var(--line); border-radius: var(--r-l); overflow: hidden; background: var(--line); }
 .principle { padding: 20px; background: var(--bg-2); }
 .principle svg { width: 20px; height: 20px; color: var(--text-2); }
-.principle h3 { margin-top: 12px; font: 400 18px/1.2 var(--serif); }
+.principle h2 { margin-top: 12px; font: 400 18px/1.2 var(--serif); }
 .principle p { margin-top: 6px; font-size: 13px; color: var(--text-2); }
 .principle code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--bg-4); }
 

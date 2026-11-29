@@ -227,7 +227,7 @@
   function section(title, count, tools, ...body) {
     return h('section',
       h('div.section-head',
-        h('h3.section-title', title, count === null || count === undefined ? null : h('span.count', fmt(count))),
+        h('h2.section-title', title, count === null || count === undefined ? null : h('span.count', fmt(count))),
         tools ? h('div.section-tools', tools) : null),
       body);
   }
@@ -329,7 +329,7 @@
         h('div', {class: `verdict-word c-${level}`}, verdictText),
         h('div.verdict-sub', `${plural(data.findings.length, 'finding')} · ${plural(data.links.length, 'link')} · ${plural(data.attachments.length, 'attachment')}`)),
       h('div.card',
-        h('div.section-head', h('h3.section-title', 'Sender checks')),
+        h('div.section-head', h('h2.section-title', 'Sender checks')),
         h('div.seals', authSeal('SPF', auth.spf), authSeal('DKIM', auth.dkim), authSeal('DMARC', auth.dmarc)),
         h('p.seal-by', auth.checked_by
           ? ['Recorded by ', h('span.mono', auth.checked_by), '. These are what the receiving mail server wrote when the message arrived.']
@@ -451,7 +451,7 @@
         all.forEach((item) => { item.open = open; });
       }}}, 'Open or close all') : null,
       data.attackers.length ? dossiers : h('div.clean', icon('shield'), h('div',
-        h('h3', 'No attack activity recognised'),
+        h('h2', 'No attack activity recognised'),
         h('p', `${fmt(data.requests)} requests from ${fmt(data.clients)} addresses matched none of the patterns.`))));
 
     return rise([
@@ -502,16 +502,16 @@
       .concat(visible().map((item) => [item.type, `"${shown(item).replace(/"/g, '""')}"`, item.count, item.first_line].join(',')))
       .join('\n');
 
-    const bar = h('div.ioc-bar', {role: 'list', 'aria-label': 'Indicators by type'}, types.map((type) => h('button', {
+    const bar = h('div.ioc-bar', {role: 'group', 'aria-label': 'Indicators by type'}, types.map((type) => h('button', {
       class: tone[type] < 55 ? 'ioc-seg dim' : 'ioc-seg',
-      type: 'button', role: 'listitem', title: `${data.titles[type]}: ${data.counts[type]}`,
+      type: 'button', title: `${data.titles[type]}: ${data.counts[type]}`, 'aria-label': `${data.titles[type]}: ${data.counts[type]}`,
       css: {'flex-grow': String(data.counts[type]), '--tone': `${tone[type]}%`},
       on: {click: () => { const target = document.getElementById(`ioc-${type}`); if (target) target.scrollIntoView({behavior: 'smooth', block: 'start'}); }},
     }, data.counts[type] / data.total > 0.07 ? String(data.counts[type]) : '')));
 
     const summary = h('div.card',
       h('div.section-head',
-        h('h3.section-title', plural(data.total, 'indicator'), h('span.count', `${types.length} kinds`))),
+        h('h2.section-title', plural(data.total, 'indicator'), h('span.count', `${types.length} kinds`))),
       bar,
       h('div.legend', {css: {'margin-top': '12px'}}, types.map((type) => h('span.legend-item', h('i.swatch.tone', {css: {'--tone': `${tone[type]}%`}}), h('b', fmt(data.counts[type])), data.titles[type]))));
 
@@ -598,7 +598,7 @@
         h('div.stat', h('div', {class: `stat-num ${data.findings.length ? 'c-high' : 'c-pass'}`}, fmt(data.findings.length)), h('div.eyebrow', 'Affected')),
         h('div.stat', h('div.stat-num', fmt(total)), h('div.eyebrow', 'Advisories'))),
       total ? h('div.card',
-        h('div.section-head', h('h3.section-title', 'By severity')),
+        h('div.section-head', h('h2.section-title', 'By severity')),
         strip,
         h('div.legend', {css: {'margin-top': '12px'}}, DEP_LEVELS.filter((level) => data.counts[level]).map((level) =>
           h('span.legend-item', sev(level), h('b', fmt(data.counts[level])))))) : null);
@@ -606,7 +606,7 @@
     const body = data.findings.length
       ? section('Affected packages', data.findings.length, null, data.findings.map(packageCard))
       : h('div.clean', icon('shield'), h('div',
-        h('h3', 'No known advisories'),
+        h('h2', 'No known advisories'),
         h('p', `None of the ${fmt(data.packages)} pinned versions appear in the OSV database today.`)));
 
     const skipped = data.skipped.length
@@ -669,13 +669,13 @@
     const top = h('div.grade',
       h('div.card.ring-card', gradeRing(data.grade, data.score)),
       h('div.card',
-        h('div.section-head', h('h3.section-title', 'Route')),
+        h('div.section-head', h('h2.section-title', 'Route')),
         h('div.hops', hops),
         data.status >= 400 ? h('p.hint', {css: {'margin-top': '10px'}}, `The server answered ${data.status}, so these are the headers of an error page.`) : null,
         h('div', {css: {'margin-top': '16px', 'padding-top': '14px', 'border-top': '1px solid var(--line)'}}, kv(tlsRows))));
 
     const deduct = h('div.card',
-      h('div.section-head', h('h3.section-title', 'Where the points went'), h('span.mono.faint', `100 − ${lostTotal} = ${data.score}`)),
+      h('div.section-head', h('h2.section-title', 'Where the points went'), h('span.mono.faint', `100 − ${lostTotal} = ${data.score}`)),
       h('div.deduct',
         h('i.kept', {css: {'flex-grow': String(Math.max(data.score, 0.5))}, title: `${data.score} points kept`}),
         lost.map((check) => h('i', {class: `lost-${check.status}`, css: {'flex-grow': String(Math.min(check.points_lost, 100))}, title: `${check.title}: −${check.points_lost}`}))),
@@ -743,7 +743,7 @@
       title = 'Signature not checked';
       body = `This tool does not recognise the algorithm “${algorithm || 'none stated'}”.`;
     }
-    return h('div', {class: `sigseal ${level}`}, sealRing(mark), h('div', h('h3', title), h('p', body)));
+    return h('div', {class: `sigseal ${level}`}, sealRing(mark), h('div', h('h2', title), h('p', body)));
   }
 
   function lifetime(payload) {
@@ -751,7 +751,7 @@
     const now = Date.now() / 1000;
     if (typeof exp !== 'number') return null;
     if (typeof iat !== 'number' || exp <= iat) {
-      return h('div.card', h('div.section-head', h('h3.section-title', 'Lifetime')),
+      return h('div.card', h('div.section-head', h('h2.section-title', 'Lifetime')),
         kv([['Expires', h('span.mono', when(exp, true)), exp <= now ? `${span(now - exp)} ago` : `in ${span(exp - now)}`]]));
     }
     const expired = now >= exp;
@@ -766,7 +766,7 @@
     });
     return h('div.card',
       h('div.section-head',
-        h('h3.section-title', 'Lifetime'),
+        h('h2.section-title', 'Lifetime'),
         h('span.mono.faint', `valid for ${span(exp - iat)}`)),
       h('div', {class: `life ${expired ? 'expired' : ''}`}, h('div.life-bar', fill, marker)),
       h('div.life-ends',
@@ -778,7 +778,7 @@
   function renderJwt(data) {
     const parts = data.parts;
     const anatomy = h('div.card',
-      h('div.section-head', h('h3.section-title', 'Anatomy'),
+      h('div.section-head', h('h2.section-title', 'Anatomy'),
         h('div.section-tools', sev(data.worst_severity === 'none' ? 'pass' : data.worst_severity, data.worst_severity === 'none' ? 'nothing found' : `worst: ${data.worst_severity}`))),
       h('div.token',
         h('span.seg-a', parts.header), h('span.dot', '.'),
@@ -790,13 +790,13 @@
         h('span.legend-item', h('i.swatch.c'), `Signature · ${plural(data.signature_bytes, 'byte')} decoded`)));
 
     const claims = h('div.split-2',
-      h('div.card.claims.a', h('div.section-head', h('h3.section-title', 'Header')), kv(claimRows(data.header))),
-      h('div.card.claims.b', h('div.section-head', h('h3.section-title', 'Payload')),
+      h('div.card.claims.a', h('div.section-head', h('h2.section-title', 'Header')), kv(claimRows(data.header))),
+      h('div.card.claims.b', h('div.section-head', h('h2.section-title', 'Payload')),
         Object.keys(data.payload).length ? kv(claimRows(data.payload)) : h('p.hint', 'The payload is empty.')));
 
     const findings = section('Findings', data.findings.length, null,
       data.findings.length ? h('ul.findings', data.findings.map(findingCard))
-        : h('div.clean', icon('shield'), h('div', h('h3', 'Nothing wrong with the token itself'),
+        : h('div.clean', icon('shield'), h('div', h('h2', 'Nothing wrong with the token itself'),
           h('p', 'It names an issuer and an audience, expires, and carries an id.'))));
 
     return rise([anatomy, signatureSeal(data), lifetime(data.payload), claims, findings,
@@ -1215,7 +1215,7 @@
         return;
       }
       if (view.error) {
-        body.append(h('div.errorcard', {role: 'alert'}, icon('alert'), h('div', h('h3', 'That could not be checked'), h('p', view.error))));
+        body.append(h('div.errorcard', {role: 'alert'}, icon('alert'), h('div', h('h2', 'That could not be checked'), h('p', view.error))));
         return;
       }
       if (!view.result) {
@@ -1231,7 +1231,7 @@
       try {
         nodes = tool.render(view.result, view);
       } catch (error) {
-        nodes = [h('div.errorcard', {role: 'alert'}, icon('alert'), h('div', h('h3', 'The report could not be drawn'), h('p', String(error && error.message))))];
+        nodes = [h('div.errorcard', {role: 'alert'}, icon('alert'), h('div', h('h2', 'The report could not be drawn'), h('p', String(error && error.message))))];
       }
       body.append(h('div.result', nodes));
     }
@@ -1292,11 +1292,11 @@
         h('div', h('h2.module-name', OVERVIEW_TEXT[tool.id][0]), h('p.module-text', OVERVIEW_TEXT[tool.id][1])),
         icon('out', 'module-go')))),
       h('div.principles',
-        h('div.principle', icon('laptop'), h('h3', 'Runs on this machine'),
+        h('div.principle', icon('laptop'), h('h2', 'Runs on this machine'),
           h('p', 'The server listens on ', h('code', '127.0.0.1'), ' only and refuses requests that come from other websites. Stop it with ', h('code', 'Ctrl+C'), '.')),
-        h('div.principle', icon('eyeoff'), h('h3', 'Nothing is kept'),
+        h('div.principle', icon('eyeoff'), h('h2', 'Nothing is kept'),
           h('p', 'What you paste lives in this tab\'s memory. There is no history, no file written to disk and no analytics.')),
-        h('div.principle', icon('feather'), h('h3', 'Says what it cannot see'),
+        h('div.principle', icon('feather'), h('h2', 'Says what it cannot see'),
           h('p', 'Every report ends with its limits, because a clean result is not the same thing as safe.'))),
     ];
   }
@@ -1327,7 +1327,7 @@
     const rail = clear(document.getElementById('rail'));
     const online = TOOLS.filter((tool) => tool.network).length;
     rail.append(
-      h('a.brand', {href: '#/', 'aria-label': 'famw overview'}, brandMark(),
+      h('a.brand', {href: '#/', title: 'Overview'}, brandMark(),
         h('div.brand-text', h('div.brand-name', 'famw'), h('div.eyebrow.brand-sub', 'Analyst\'s bench'))),
       h('nav.nav', {'aria-label': 'Tools'},
         h('a.nav-item', {href: '#/', data: {route: ''}}, h('span.num', '00'), icon('grid', 'glyph'), h('span.name', 'Overview'), h('span')),
