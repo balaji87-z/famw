@@ -1,0 +1,76 @@
+# Changelog
+
+What changed in each version of famw, newest first.
+
+## 1.0.0 (2026-11-28)
+
+The first version meant to be installed and relied on. The six tools and the
+web page are the same ones as in 0.1.0; this version closes the gaps the
+README used to list as limits, and adds the checks that keep it working.
+
+### Added
+
+- `famw deps` reads `yarn.lock` (Yarn 1 and Yarn 2+), `pnpm-lock.yaml`
+  (lockfile versions 5, 6 and 9) and `poetry.lock`, next to
+  `package-lock.json` and `requirements.txt`. The kind of file is recognised
+  from its contents, so a pasted lockfile works in the web page too.
+- `famw deps --exclude NAME` keeps a package name off the network. Yarn 2+
+  and pnpm lockfiles do not record which registry a package came from, so
+  private packages cannot be held back automatically there; the report says
+  so, and this option covers it.
+- `famw deps` scores CVSS 4.0 vectors. An advisory that carries only a 4.0
+  vector now has a score, and gets a level from it when the database states
+  none.
+- The Public Suffix List is bundled (snapshot 2026-11-27). `famw phish` uses
+  it to find the registered part of a domain name and `famw ioc` uses it to
+  know which endings exist: 1,446 instead of the roughly 440 famw knew
+  before. `scripts/update_public_suffix_list.py` fetches a newer copy.
+- `famw logs` reads lines that begin with `vhost:port` (Apache's
+  `vhost_combined` format) and recognises four more known exploits: DedeCMS
+  `sys_verifies.php`, UEditor `catchimage`, Joomla SP Page Builder and
+  FCKeditor's file manager.
+- Tests run on GitHub for every push and pull request, on Python 3.10 to
+  3.15, and a second job installs famw and checks the installed copy with
+  `scripts/check_install.py`.
+- This changelog.
+
+### Changed
+
+- `famw ioc` treats 55 endings that are mostly file extensions or words in
+  code (`.sh`, `.zip`, `.name`, `.map` and others) as domains only when the
+  text marks the name as one. There were 14 before; the wider list of
+  endings needed 41 more to keep code from being read as domains.
+- The version is 1.0.0.
+
+### Fixed
+
+- An installed famw (`pip install .`) had no sample files, so `famw web`
+  showed no sample buttons. The samples now ship inside the package.
+- `famw deps` labelled an npm alias that is a direct dependency as indirect.
+- `famw deps` suggested no fix for an advisory whose affected range starts
+  above the installed version.
+- `famw logs` called any request containing `file://` path traversal. Only
+  `file:///` and `file://localhost/` count now; the looser rule was wrong on
+  a real log.
+- The example output in the README had lines left out without saying so.
+  Every gap is now marked with `...`, and a test fails if an example stops
+  matching what the tool prints.
+
+### Checked
+
+- The lockfile readers against the tools that own each format (PyYAML,
+  `@yarnpkg/lockfile`, `tomllib`) on real lockfiles from React, Babel, Yarn,
+  Vite, Vue and Poetry: the same packages every time.
+- CVSS 4.0 scores against the Red Hat calculator and the `cvss` Python
+  library on 95,977 generated vectors: no differences.
+- `famw logs` on three public access logs (202,066 lines). The numbers are in
+  the README.
+- `famw web` in Chromium, and in the Linux builds of Firefox and WebKit that
+  Playwright ships. Safari itself has not been checked.
+
+## 0.1.0 (2026-11-28)
+
+The first six tools, each a subcommand with `--json` output and made-up
+samples to try: `famw phish`, `famw logs`, `famw ioc`, `famw deps`,
+`famw headers` and `famw jwt`. `famw web` serves all six as one page on
+`127.0.0.1`.

@@ -38,6 +38,8 @@ python3 -m unittest discover -s tests -t .
 The tests do not use the network. Set `FAMW_LIVE=1` to also run the ones that
 talk to real services.
 
+What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+
 ## `famw web`: every tool in your browser
 
 ```sh
@@ -115,7 +117,7 @@ attachment and never goes online.
 $ python3 -m famw phish samples/phish/paypal_account_limited.eml
 Phishing check: samples/phish/paypal_account_limited.eml
 Verdict: LIKELY PHISHING (score 100/100)
-
+  ...
 Sender checks (recorded by mx.inbox.example)
   SPF   fail
   DKIM  none
@@ -123,9 +125,13 @@ Sender checks (recorded by mx.inbox.example)
 
 Findings (10)
   [HIGH  ] Sender name claims to be paypal but the address is at paypa1-support.example
+           "PayPal Support" <service@paypa1-support.example>
   [HIGH  ] Sender domain paypa1-support.example swaps characters to look like 'paypal'
+           service@paypa1-support.example
+  [HIGH  ] DMARC failed: paypa1-support.example did not authorise this message
+           The receiving server could not tie the message to the domain in the From line.
   [HIGH  ] Link text shows paypal.com but the link goes to paypa1-support.example
-  [MEDIUM] Link goes to a raw IP address (203.0.113.45)
+           Shown as "https://www.paypal.com/signin", really http://paypa1-support.example/signin?id=8841
   ...
 ```
 
@@ -200,6 +206,7 @@ Domains (4)
   ...
 SHA-256 hashes (1)
   d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592  (x2)
+
 CVE numbers (2)
   CVE-2026-21887
   CVE-2025-0411
@@ -294,17 +301,19 @@ flatmap-stream 0.1.1  (indirect)  [MALICIOUS]
              Malicious code in flatmap-stream (npm)
   ...
   what to do: remove it, and treat any secret on a machine that installed it as stolen
-
+  ...
 minimist 1.2.0  (indirect, dev only)  [CRITICAL]
   critical   GHSA-xvch-5gv4-984h  CVE-2021-44906
              Prototype Pollution in minimist
              fixed in: 1.2.6
   ...
   what to do: upgrade to 1.2.6 or later (nothing is known against 1.2.6)
-
+  ...
 lodash 4.17.15  (direct)  [HIGH]
   ...
   what to do: upgrade past 4.18.0; that version fixes these but has 1 other known problem, so take the newest release
+
+Total: 1 malicious, 4 critical, 15 high, 20 moderate, 1 low
 ```
 
 For each affected package it shows whether you depend on it directly, whether
@@ -396,6 +405,7 @@ Grade: F (20/100)
   ...
   PASS  Certificate
         trusted, expires 2027-02-22 (86 days left)
+  ...
 ```
 
 What it checks, and the most each can cost out of 100:
@@ -448,16 +458,22 @@ It groups what it finds by client address, worst first.
 $ python3 -m famw logs samples/logs/access.log
 Web log check: samples/logs/access.log
   643 requests from 66 addresses, 24 Nov 2026 01:05 to 24 Nov 2026 21:55 (UTC)
+  1 of 644 lines were not in a format this tool reads
 
 Addresses with attack activity: 5 (5 high)
+  ...
 
 203.0.113.9  [HIGH]  62 requests
+  browser string: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.3
   Password guessing [high]: 61 login attempts, mostly on /wp-login.php; busiest: 61 in 5 min from 24 Nov 10:14
       answers: 60 x 200, 1 x 302
       possible successful login: answer changed to 302 at 24 Nov 10:17:03 after 60 x 200
+  ...
 
 203.0.113.140  [HIGH]  31 requests
+  browser string: Mozilla/5.0 (compatible; scanner)
   Probing for sensitive files [high]: 8 requests, on /.env, /.git/config, /.aws/credentials
+      answers: 7 x 404, 1 x 200
       server answered with success, so these may be exposed: /backup.sql
   ...
 ```
@@ -572,6 +588,7 @@ Findings (5)
            There is no 'exp' claim, so a stolen copy keeps working until the key changes.
            fix: Set 'exp' to a short lifetime, minutes for an access token, and use a refresh token for the rest.
   [HIGH  ] The payload carries a secret-looking claim: api_key
+           Anyone holding the token can read the payload; it is only base64, not encryption.
   ...
 ```
 
@@ -637,3 +654,11 @@ fetched when the tools run.
 - The list changes every few weeks. `python3 scripts/update_public_suffix_list.py`
   fetches the current one. An ending added after the snapshot is not known
   until then.
+
+## CVSS 4.0 scoring
+
+`famw/cvss4.py` scores CVSS 4.0 vectors with the method, the 270-entry score
+table and the worst-case vectors of the
+[reference calculator](https://github.com/FIRSTdotorg/cvss-v4-calculator)
+that FIRST publishes. Those come under a BSD 2-Clause licence, and the notice
+is kept at the top of that file; it covers that one file only.
