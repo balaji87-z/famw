@@ -2,9 +2,10 @@
 
 What changed in each version of famw, newest first.
 
-## Unreleased
+## 1.0.1 (2026-11-29)
 
-Fixes to `famw ioc` from a review of how it finds domains.
+Fixes to `famw ioc` from a review of how it finds domains. The other tools
+are unchanged.
 
 ### Fixed
 
@@ -23,6 +24,12 @@ Fixes to `famw ioc` from a review of how it finds domains.
   own (`co.uk`) are no longer listed as domains.
 - A URL host written with a trailing dot (`http://evil.com./x`) is listed as
   a domain.
+- A name made of one number is found: `163.com`, `360.cn`, `51.la`. Times
+  (`10.30.am`, `10.am`) and list numbers (`1.in`) are still left out.
+- A name with one of the 55 ambiguous endings is listed when it starts with
+  `www.` (`www.evil.zip`).
+- Two sentences run together (`dropped.It then ran`) are no longer read as a
+  domain.
 - Large inputs no longer take time that grows with the square of their size.
   20,000 defanged domains took 13 seconds and a 200,000-character string
   with no spaces took 57 seconds on the machine they were measured on; both
@@ -30,7 +37,7 @@ Fixes to `famw ioc` from a review of how it finds domains.
 
 ### Added
 
-- 25 tests for `famw ioc`, covering these fixes and rules that had no test:
+- 27 tests for `famw ioc`, covering these fixes and rules that had no test:
   what may come before and after a name, all 55 ambiguous endings, and the
   text after a URL or an email address.
 

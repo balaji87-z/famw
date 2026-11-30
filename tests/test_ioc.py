@@ -166,9 +166,18 @@ class DomainTests(unittest.TestCase):
         self.assertEqual(values("-x.com a..b.com @handle.com evil.com-backup evil.com_old"), [])
         self.assertEqual(values("(evil.com), <b.org>; c.net: d.io.", "domain"), ["evil.com", "b.org", "c.net", "d.io"])
 
-    def test_names_made_of_numbers_only_are_not_domains(self):
-        self.assertEqual(values("at 10.30.am and 5.45.pm"), [])
-        self.assertEqual(values("mail.163.com and a1.2.com", "domain"), ["mail.163.com", "a1.2.com"])
+    def test_names_made_of_numbers(self):
+        self.assertEqual(values("163.com, 360.cn, 51.la, mail.163.com and a1.2.com", "domain"), ["163.com", "360.cn", "51.la", "mail.163.com", "a1.2.com"])
+        self.assertEqual(values("at 10.30.am, 5.45.pm, 10.am or 10.pm; step 1.in the list; costs 9.99.to send; build 12.30.dev"), [])
+        self.assertEqual(values("http://1.in/x and 10[.]30[.]am", "domain"), ["1.in", "10.30.am"])
+
+    def test_www_marks_a_name_as_a_domain(self):
+        self.assertEqual(values("www.evil.zip served payload.zip, see www.zip", "domain"), ["www.evil.zip"])
+
+    def test_two_sentences_run_together_are_not_a_domain(self):
+        self.assertEqual(values("It was dropped.It then ran.In 2024.It stopped.No one saw"), [])
+        self.assertEqual(values("Example.COM, Evil-Site.Com and GitHub.Io", "domain"), ["example.com", "evil-site.com", "github.io"])
+        self.assertEqual(values("defanged as evil[.]It", "domain"), ["evil.it"])
 
     def test_label_shapes(self):
         longest = "a" * 63

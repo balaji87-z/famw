@@ -188,7 +188,10 @@ def _valid_domain(name: str, marked_as_domain: bool) -> bool:
     # "co.uk" on its own is an ending, not a name anybody registered.
     if public_suffix_length(labels) >= len(labels):
         return False
-    return not all(label.isdigit() for label in labels[:-1])
+    if not marked_as_domain and all(label.isdigit() for label in labels[:-1]):
+        # "163.com" is a real name. "10.30.am" and "10.am" are times, and "1.in" numbers a list.
+        return len(labels) == 2 and len(labels[0]) >= 2 and ending != "am"
+    return True
 
 
 class _Collector:
@@ -275,12 +278,19 @@ def extract(text: str, include_internal: bool = False) -> list[Indicator]:
     for match in DOMAIN.finditer(remaining):
         name = match.group(1).lower()
         labels = name.split(".")
-        marked_as_domain = name in defanged_or_parent or any(
-            ".".join(labels[start:]) in defanged_names for start in range(1, len(labels) - 1)
+        marked_as_domain = (
+            name in defanged_or_parent
+            or any(".".join(labels[start:]) in defanged_names for start in range(1, len(labels) - 1))
+            or (labels[0] == "www" and len(labels) > 2)
         )
-        # "logger.info(" is a function call, whatever its ending.
-        if not marked_as_domain and remaining[match.end() : match.end() + 1] == "(":
-            continue
+        if not marked_as_domain:
+            # "logger.info(" is a function call, whatever its ending.
+            if remaining[match.end() : match.end() + 1] == "(":
+                continue
+            # "dropped.It then ran" is two sentences with the space left out.
+            written, _, ending = match.group(1).rpartition(".")
+            if ending.istitle() and not any(char.isupper() for char in written):
+                continue
         if _valid_domain(name, marked_as_domain):
             collector.add("domain", name, match.start())
     for match in HASH.finditer(remaining):

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "famw"
-version = "1.0.0"
+version = "1.0.1"
 description = "Small security tools for everyday analyst work"
 readme = "README.md"
 # famw itself is MIT. The other two cover one bundled file each: the Public

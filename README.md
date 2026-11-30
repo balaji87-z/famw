@@ -28,7 +28,7 @@ Or install the `famw` command: `pip install .` from a copy of this
 repository, or without one:
 
 ```sh
-pip install git+https://github.com/balaji87-z/famw@v1.0.0
+pip install git+https://github.com/balaji87-z/famw@v1.0.1
 ```
 
 Every tool takes `--json` for machine-readable output. The tools that judge
@@ -263,14 +263,18 @@ something else. There are 55 such endings: file extensions (`setup.sh`,
 `README.md`, `payload.zip`, `update.cab`, `Main.java`), words in code
 (`os.name`, `file.read`, `array.map`) and the tail of app identifiers
 (`com.bank.android`). A name ending in one of them is listed only when the
-text marks it as a domain, by writing it defanged (`evil[.]name`) or using it
-in a URL. The full list is `AMBIGUOUS_TLDS` in `famw/ioc.py`. A backslash
+text marks it as a domain, by writing it defanged (`evil[.]name`), using it
+in a URL or starting it with `www.` (`www.evil.zip`). The full list is
+`AMBIGUOUS_TLDS` in `famw/ioc.py`. A backslash
 before the dot (`setup\.sh`) is not such a mark, because that is how a regular
 expression writes a file name.
 
-Two more things are left out whatever their ending: a name directly followed
-by `(`, which is a function call (`logger.info(...)`, `match.group(1)`), and
-an ending on its own (`co.uk`), which nobody can register.
+Four more things are left out whatever their ending: a name directly followed
+by `(`, which is a function call (`logger.info(...)`, `match.group(1)`); an
+ending on its own (`co.uk`), which nobody can register; two sentences run
+together (`dropped.It then ran`); and numbers that are a time or a list
+number (`10.30.am`, `1.in`). A name made of one longer number, such as
+`163.com`, is listed.
 
 Limits to know about:
 
@@ -284,9 +288,10 @@ Limits to know about:
 - Code still produces false matches on endings that are mostly domains:
   `socket.io`, `self.id`, `System.Net`. Read the domain list of a report that
   quotes code with that in mind.
-- Some real names are still missed: a name made only of numbers (`163.com`),
-  a name in another script unless it is written in its `xn--` form
-  (`münchen.de`), and a name with a leading dot (`.evil.com`).
+- Some real names are still missed: a name in another script unless it is
+  written in its `xn--` form (`münchen.de`), a name with a leading dot
+  (`.evil.com`), and a name with no space between it and text in a script
+  that does not use spaces (`访问evil.com下载`).
 - The 55 endings were chosen by measurement on 28 November 2026. Against the
   earlier built-in list of about 440 endings, the full list found 115 more
   domains across 48 endings (`.casa`, `.ooo`, `.ovh`, `.moe` and others) in 190
