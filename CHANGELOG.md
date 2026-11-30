@@ -44,6 +44,14 @@ What changed in each version of famw, newest first.
   followed, and so is an address you type. A redirect that cannot be read at
   all (a port that is not a number), and an answer that is not from a web
   server, stop the check with a message and exit code `2`.
+- The reports no longer depend on the system's text encoding, which matters
+  on Windows with Python 3.14 and older. There, output sent to a file or a
+  pipe uses a one-byte encoding such as cp1252, so a report that quoted
+  Japanese or an emoji stopped with an encoding error, and an error message
+  about a file with such a name ended in a traceback. A character the output
+  cannot hold is now printed as a code such as `\u65e5`. Piped input
+  (`famw ioc`, `famw logs -`, `famw jwt -`) is read as UTF-8, the way files
+  already were; before, it was read in that one-byte encoding.
 - `famw headers` names the address when a server hangs up before answering.
   The message was only the system's "Connection reset by peer".
 - `famw headers` tells the server its real version. It said

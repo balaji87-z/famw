@@ -26,8 +26,30 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _settle_streams() -> None:
+    """Stop the system's own text encoding from deciding what can be read and printed.
+
+    Windows hands a program whose input or output is a pipe or a file a one-byte
+    encoding such as cp1252. Read that way, UTF-8 input comes out garbled or is
+    refused; printed that way, a report that quotes Japanese or an emoji stops
+    with an encoding error. Piped input is read as UTF-8, as files are, and a
+    character the output cannot hold is printed as a code such as \\u65e5.
+    """
+    wanted = (
+        (sys.stdin, {"encoding": "utf-8", "errors": "replace"}),
+        (sys.stdout, {"errors": "backslashreplace"}),
+        (sys.stderr, {"errors": "backslashreplace"}),
+    )
+    for stream, options in wanted:
+        try:
+            stream.reconfigure(**options)
+        except (AttributeError, OSError, ValueError):
+            pass  # not a stream of that kind (a test's, or a caller's), or one already in use
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    _settle_streams()
     try:
         return args.run(args)
     except (OSError, ValueError) as err:

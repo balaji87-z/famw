@@ -78,13 +78,13 @@ class ReadingTests(unittest.TestCase):
         good = token(payload={"sub": "1"}, secret="x")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "token.txt"
-            path.write_text(f"{good}\n")
+            path.write_text(f"{good}\n", encoding="utf-8")
             self.assertEqual(jwt.load(str(path)), (good, str(path)))
 
     def test_an_empty_file_is_an_error_not_a_crash(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "empty.txt"
-            path.write_text("\n")
+            path.write_text("\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "no token found"):
                 jwt.load(str(path))
 
@@ -280,7 +280,7 @@ class CommandTests(unittest.TestCase):
         made = token(payload={"sub": "1"}, secret="company-dev-key")
         with tempfile.TemporaryDirectory() as folder:
             words = Path(folder) / "words.txt"
-            words.write_text("nope\ncompany-dev-key\n")
+            words.write_text("nope\ncompany-dev-key\n", encoding="utf-8")
             _, text = self.run_cli(made, "--wordlist", str(words), "--json")
         self.assertEqual(json.loads(text)["secret_found"], "company-dev-key")
 

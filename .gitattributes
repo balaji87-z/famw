@@ -1,0 +1,5 @@
+# The same line endings on every system. Without this, Git on Windows rewrites
+# text files with its own, and the samples the tests read are no longer the
+# same bytes there.
+* text=auto eol=lf
+*.png binary

@@ -23,6 +23,24 @@ jobs:
       # FAMW_LIVE stays unset, so nothing here talks to a real service.
       - run: python -m unittest discover -s tests -t .
 
+  other-systems:
+    name: Python ${{ matrix.python-version }} on ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {system: macOS, runner: macos-latest, python-version: "3.15"}
+          # The oldest Python is the one that still uses the Windows code page for files and pipes.
+          - {system: Windows, runner: windows-latest, python-version: "3.10"}
+          - {system: Windows, runner: windows-latest, python-version: "3.15"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m unittest discover -s tests -t .
+
   coverage:
     name: Coverage floor
     runs-on: ubuntu-latest

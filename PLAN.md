@@ -139,6 +139,13 @@ the second fetch after a certificate is refused, and a timeout.
 
 ### Step 5. Run the tests on macOS and Windows too
 
+**Started on 30 November 2026; waiting for the first run on GitHub.** Done so
+far, all on a Mac: CI jobs for macOS (Python 3.15) and Windows (Python 3.10
+and 3.15), a `.gitattributes` that keeps line endings the same on every
+system, and a fix for the one Windows problem that could be shown without
+Windows: reading piped input and printing a report in the system's one-byte
+encoding. What Windows itself says is not known until the jobs have run.
+
 CI is Linux only. The tools read files, open sockets and print text, and
 nothing in the repository shows they were ever run on Windows.
 
