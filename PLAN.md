@@ -104,6 +104,10 @@ Release these as **1.0.2**.
 
 ### Step 3. Run the coverage script in CI with a floor
 
+**Done on 30 November 2026** with a floor of 95%; the tests ran 96.2% that
+day. The floor is the number after `--fail-under` in
+`.github/workflows/tests.yml`.
+
 - Add a CI job that runs `scripts/coverage_report.py` and fails when the
   total drops below a floor. Suggested floor: 95%, just under today's 95.7%.
 - Give the script a `--fail-under N` option so the floor lives in one place.
@@ -243,6 +247,7 @@ inside the payload, card numbers that pass the Luhn check.
 
 ## Decisions for you
 
-1. The coverage floor in step 3: 95%, or another number.
+1. The coverage floor in step 3: it is set to 95%; say if you want another
+   number.
 2. PyPI in step 8: publish or stay with the Git address.
 3. Which lockfiles in step 10 matter most to you.

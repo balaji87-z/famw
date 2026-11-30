@@ -50,7 +50,9 @@ What changed in each version of famw, newest first.
 ### Added
 
 - `scripts/coverage_report.py` shows which statements of famw the tests run,
-  module by module, using only the standard library.
+  module by module, using only the standard library. With `--fail-under N`
+  it exits with `1` when the total is under N percent, and CI now runs it
+  that way with a floor of 95%.
 
 ## 1.0.1 (2026-11-29)
 

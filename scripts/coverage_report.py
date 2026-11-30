@@ -2,6 +2,7 @@
 
     python3 scripts/coverage_report.py             one line per module, and the total
     python3 scripts/coverage_report.py --missing   also the line numbers that never ran
+    python3 scripts/coverage_report.py --fail-under 95   fail when the total is under 95%
 
 It runs the same tests as `python3 -m unittest discover -s tests -t .` and
 watches them with Python's own tracing hook, so nothing has to be installed.
@@ -12,7 +13,8 @@ ran. Docstrings are not statements here, and the block under
 into it.
 
 It exits with 1 when a test fails, because the numbers of a failing run mean
-nothing, and with 0 otherwise.
+nothing, and when the total is under the floor given with --fail-under.
+Otherwise it exits with 0.
 """
 
 from __future__ import annotations
@@ -162,10 +164,35 @@ def run_tests(tracer: Tracer) -> tuple[unittest.TestResult, str]:
     return result, stream.getvalue()
 
 
-def main(argv: list[str] | None = None) -> int:
+def percent(text: str) -> float:
+    value = float(text)
+    if not 0 <= value <= 100:  # also false for "nan"
+        raise argparse.ArgumentTypeError("a percentage is from 0 to 100")
+    return value
+
+
+def floor_complaint(total: Row, floor: float | None) -> str | None:
+    """What to say when the total is under the floor; None when it is not, or when there is no floor."""
+    if floor is None or total.percent >= floor:
+        return None
+    # Two decimals, because the table rounds to one and 94.96% would read as 95.0% there.
+    return f"The tests run {total.percent:.2f}% of the statements, which is under the floor of {floor:g}%."
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Measure which lines of famw the tests run.")
     parser.add_argument("--missing", action="store_true", help="also print the line numbers that never ran")
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--fail-under",
+        type=percent,
+        metavar="PERCENT",
+        help="exit with 1 when the tests run less than this share of the statements",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
 
     # Import famw from this checkout, not from an installed copy or from this folder.
     sys.path[:] = [str(ROOT)] + [entry for entry in sys.path if Path(entry or ".").resolve() not in (ROOT, ROOT / "scripts")]
@@ -178,7 +205,13 @@ def main(argv: list[str] | None = None) -> int:
         print("The tests failed, so nothing was measured.", file=sys.stderr)
         return 1
     print(f"{result.testsRun} tests ran, {len(result.skipped)} skipped\n")
-    print(render(rows_for(tracer), args.missing))
+    rows = rows_for(tracer)
+    print(render(rows, args.missing))
+    complaint = floor_complaint(total_of(rows), args.fail_under)
+    if complaint:
+        sys.stdout.flush()  # keep the table above the complaint when both go to one log
+        print(complaint, file=sys.stderr)
+        return 1
     return 0
 
 

@@ -4,13 +4,17 @@ They check the parts on small pieces of code. None of them runs the whole
 report: that would run every test again, these included.
 """
 
+import contextlib
 import importlib.util
+import io
+import os
 import sys
 import tempfile
 import textwrap
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -145,6 +149,74 @@ class RenderTests(unittest.TestCase):
             tracer.lines[str(path)] = {2, 4, 7, 10, 12, 18, 999}
             rows = report.rows_for(tracer, folder / "pkg", folder)
         self.assertEqual([(row.name, row.statements, row.missing) for row in rows], [("pkg/sample.py", 7, [11])])
+
+
+class FloorTests(unittest.TestCase):
+    ROWS = [report.Row("famw/a.py", 8, [2, 3]), report.Row("famw/b.py", 2, [])]  # 80% together
+
+    def test_a_total_at_or_over_the_floor_is_fine(self):
+        total = report.total_of(self.ROWS)
+        for floor in (None, 0, 79.9, 80):
+            self.assertIsNone(report.floor_complaint(total, floor), floor)
+
+    def test_a_total_under_the_floor_is_named_with_both_numbers(self):
+        complaint = report.floor_complaint(report.total_of(self.ROWS), 80.5)
+        self.assertIn("80.00%", complaint)
+        self.assertIn("80.5%", complaint)
+
+    def test_the_table_rounds_but_the_floor_does_not(self):
+        # 9,496 of 10,000 prints as 95.0% in the table and is still under a floor of 95.
+        total = report.Row("total", 10000, list(range(504)))
+        self.assertIn(" 95.0%", report.render([total]))
+        self.assertIn("94.96%", report.floor_complaint(total, 95))
+
+    def test_the_floor_must_be_a_percentage(self):
+        self.assertEqual(report.build_parser().parse_args(["--fail-under", "95"]).fail_under, 95.0)
+        self.assertEqual(report.build_parser().parse_args(["--fail-under", "92.5"]).fail_under, 92.5)
+        self.assertIsNone(report.build_parser().parse_args([]).fail_under)
+        for bad in ("101", "-1", "most", "nan"):
+            with self.assertRaises(SystemExit, msg=bad), contextlib.redirect_stderr(io.StringIO()):
+                report.build_parser().parse_args(["--fail-under", bad])
+
+    def run_main(self, *argv, passed=True):
+        """Run the script's main() with the test run and the measuring replaced by fixed answers."""
+        result = mock.Mock(testsRun=3, skipped=[], wasSuccessful=lambda: passed)
+        out, err = io.StringIO(), io.StringIO()
+        path, folder = list(sys.path), os.getcwd()
+        try:
+            with mock.patch.object(report, "run_tests", return_value=(result, "1 test failed")), mock.patch.object(report, "rows_for", return_value=self.ROWS):
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = report.main(list(argv))
+        finally:
+            sys.path[:] = path
+            os.chdir(folder)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_exit_code_follows_the_floor(self):
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertEqual(self.run_main("--fail-under", "80")[0], 0)
+        code, out, err = self.run_main("--fail-under", "81")
+        self.assertEqual(code, 1)
+        self.assertIn("total", out, "the table is still printed, so the log shows where the gap is")
+        self.assertIn("under the floor of 81%", err)
+
+    def test_failing_tests_come_before_the_floor(self):
+        code, out, err = self.run_main("--fail-under", "10", passed=False)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("nothing was measured", err)
+
+
+class WorkflowTests(unittest.TestCase):
+    WORKFLOW = ROOT / ".github" / "workflows" / "tests.yml"
+
+    @unittest.skipUnless(WORKFLOW.is_file(), "this copy has no CI workflow (it is not in the source archive)")
+    def test_ci_runs_the_report_with_a_floor_the_script_accepts(self):
+        commands = [line.split("run:", 1)[1].split() for line in self.WORKFLOW.read_text(encoding="utf-8").splitlines() if "coverage_report.py" in line and "run:" in line]
+        self.assertEqual(len(commands), 1, "one job measures coverage")
+        arguments = commands[0][commands[0].index("scripts/coverage_report.py") + 1 :]
+        floor = report.build_parser().parse_args(arguments).fail_under
+        self.assertIsNotNone(floor, "without --fail-under the job can never fail on coverage")
+        self.assertGreaterEqual(floor, 90)
 
 
 if __name__ == "__main__":
