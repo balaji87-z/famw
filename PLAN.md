@@ -24,12 +24,17 @@ running the code.
 
 ### Step 1. `famw headers` follows a redirect to an address that is not a web address
 
+**Done on 30 November 2026**, together with the small fix below. Not released
+yet.
+
 `check_url` only accepts `http://` and `https://` for the address you type,
 but `fetch` follows whatever the `Location` header says. A site that answers
 with `Location: file:///some/file` makes famw open that file on this machine.
-The contents are not printed, but the report then holds the file's type, size
-and last-changed time, and the status is empty. `ftp://` is opened the same
-way. `famw web` runs the same code.
+Nothing from the file is shown or sent anywhere: the report holds only the
+results of the checks. But famw should not open a local file because a
+website said so, and what follows is wrong: with `--json` the file is graded
+as if it were a page, and without `--json` the command crashes. `ftp://` is
+opened the same way. `famw web` runs the same code.
 
 - Follow a redirect only when it leads to `http` or `https`; otherwise stop
   with a clear message and exit `2`.
@@ -54,7 +59,34 @@ situation: it exits `2` instead of calling the file clean.
 ### Small fix to do with step 1
 
 `famw headers` introduces itself to servers as `famw-headers/0.1`
-(`USER_AGENT` in `famw/headers.py`). Use the real version.
+(`USER_AGENT` in `famw/headers.py`). Use the real version. **Done.**
+
+### Found while doing step 1
+
+Both were reproduced by running the code. Neither is fixed yet.
+
+**Step 1b. A redirect that is not a valid address crashes `famw headers`.**
+A site that answers with `Location: /a b` (a space, which real sites do send)
+or `Location: http://host:abc/` makes the command end in a Python traceback,
+and `famw web` answers "The tool failed". Browsers encode such an address and
+carry on.
+
+- Encode what a browser would encode and follow it; for a target that still
+  cannot be read, stop with a clear message and exit `2`.
+- Done when: neither case shows a traceback.
+
+**Step 1c. Text from the input can send control codes to the terminal.**
+The reports quote what an attacker wrote, and the command line prints it as
+it is. An email whose sender name or subject holds terminal escape codes
+(encoded in the header, so they survive) can recolour or hide lines of the
+`famw phish` report or change the window title. The same is likely for log
+lines, token claims and package names; each tool needs checking. `--json` is
+safe already, because JSON escapes these characters, and so is `famw web`.
+
+- Replace control characters in every quoted value before printing, in one
+  shared place.
+- Done when: a sample with escape codes in every quoted field prints none of
+  them, for all six tools.
 
 Release these as **1.0.2**.
 
@@ -68,14 +100,16 @@ Release these as **1.0.2**.
 - Done when: CI is green today and goes red if a new untested function is
   added.
 
-### Step 4. Test the network code of `famw headers` without the internet
+### Step 4. Test the HTTPS code of `famw headers` without the internet
 
-The 34 statements of `famw/headers.py` that never run are mostly the ones
-that talk to a server: `_open_once`, `fetch`, `tls_info` and
-`plain_http_behaviour`. That is where step 1's bug was hiding.
+The tests already run `fetch` against a server started on `127.0.0.1`, but
+only over plain HTTP. The 34 statements of `famw/headers.py` that never run
+are mostly the HTTPS ones: all of `tls_info` (TLS version, trust, expiry),
+the second fetch after a certificate is refused, and a timeout.
 
-- Test them against a server started inside the test on `127.0.0.1`:
-  redirects, a redirect loop, an error page, a timeout, a closed port.
+- Start a local HTTPS server in the test, with a test certificate kept in
+  `tests/`, and cover: an untrusted certificate, an expired one, the TLS
+  version, a timeout.
 - Also cover `python3 -m famw` (`famw/__main__.py`) and the start and stop of
   `famw web` (`run` in `famw/web.py`).
 - Done when: `famw/headers.py` is above 95% and the floor from step 3 can be
