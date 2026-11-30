@@ -2,6 +2,14 @@
 
 What changed in each version of famw, newest first.
 
+## Unreleased
+
+### Added
+
+- `scripts/coverage_report.py` shows which statements of famw the tests run,
+  module by module, using only the standard library. Nothing in the tools
+  themselves changed.
+
 ## 1.0.1 (2026-11-29)
 
 Fixes to `famw ioc` from a review of how it finds domains. The other tools

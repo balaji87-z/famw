@@ -45,6 +45,15 @@ python3 -m unittest discover -s tests -t .
 The tests do not use the network. Set `FAMW_LIVE=1` to also run the ones that
 talk to real services.
 
+To see how much of the code the tests run, module by module:
+
+```sh
+python3 scripts/coverage_report.py --missing
+```
+
+That runs the same tests and lists the statements they never reached. It uses
+Python's own tracing hook, so there is still nothing to install.
+
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## `famw web`: every tool in your browser
