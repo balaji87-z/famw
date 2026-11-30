@@ -104,9 +104,10 @@ Release these as **1.0.2**.
 
 ### Step 3. Run the coverage script in CI with a floor
 
-**Done on 30 November 2026** with a floor of 95%; the tests ran 96.2% that
-day. The floor is the number after `--fail-under` in
-`.github/workflows/tests.yml`.
+**Done on 30 November 2026** with a floor of 95%, raised to 97% after step 4
+brought the tests to 97.9%. The floor is the number after `--fail-under` in
+`.github/workflows/tests.yml`. The numbers on GitHub's Linux matched the ones
+measured on a Mac, module by module.
 
 - Add a CI job that runs `scripts/coverage_report.py` and fails when the
   total drops below a floor. Suggested floor: 95%, just under today's 95.7%.
@@ -115,6 +116,13 @@ day. The floor is the number after `--fail-under` in
   added.
 
 ### Step 4. Test the HTTPS code of `famw headers` without the internet
+
+**Done on 30 November 2026.** `famw/headers.py`, `famw/web.py`, `famw/cli.py`
+and `famw/__main__.py` are at 100%, the total is 97.9% and the floor is 97%.
+The certificates come from `scripts/make_test_certificates.py`. Not covered:
+a site on port 443 (the tests cannot open that port, so the plain-HTTP check
+is tested on its own) and a server that still speaks TLS 1.0 or 1.1, which
+today's OpenSSL will not do.
 
 The tests already run `fetch` against a server started on `127.0.0.1`, but
 only over plain HTTP. The 34 statements of `famw/headers.py` that never run
@@ -247,7 +255,7 @@ inside the payload, card numbers that pass the Luhn check.
 
 ## Decisions for you
 
-1. The coverage floor in step 3: it is set to 95%; say if you want another
-   number.
+1. The coverage floor in step 3: it is set to 97%, just under the measured
+   97.9%; say if you want another number.
 2. PyPI in step 8: publish or stay with the Git address.
 3. Which lockfiles in step 10 matter most to you.

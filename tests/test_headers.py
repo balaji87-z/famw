@@ -1,11 +1,14 @@
 import contextlib
 import io
 import json
+import socket
 import socketserver
+import ssl
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 import famw
 from famw import headers
@@ -78,6 +81,12 @@ class GradeTests(unittest.TestCase):
         self.assertEqual((report.grade, report.score), ("F", 0))
         self.assertEqual(check(report, "https").status, "fail")
         self.assertFalse(any(item.id == "hsts" for item in report.checks), "HSTS means nothing over HTTP")
+
+    def test_what_the_plain_http_address_does(self):
+        for behaviour, status, lost in (("redirects", "pass", 0), ("closed", "pass", 0), ("elsewhere", "warn", 8), ("serves", "fail", 15)):
+            found = check(graded(plain_http=behaviour), "http-redirect")
+            self.assertEqual((found.status, found.points_lost), (status, lost), behaviour)
+        self.assertFalse(any(item.id == "http-redirect" for item in graded(plain_http=None).checks), "not asked, so not graded")
 
     def test_untrusted_certificate_is_an_automatic_f(self):
         tls = headers.TlsInfo(trusted=False, error="certificate has expired")
@@ -174,6 +183,8 @@ class OtherHeaderTests(unittest.TestCase):
         self.assertEqual(theme.status, "pass", "a display preference does not need HttpOnly")
         self.assertEqual(cookie_check("a=1; Secure; HttpOnly").points_lost, 2)
         self.assertEqual(cookie_check().status, "info")
+        rejected = cookie_check("ad=1; HttpOnly; SameSite=None")
+        self.assertIn("SameSite=None without Secure (browsers reject these): ad", rejected.detail)
 
     def test_cookie_parsing(self):
         name, attributes = headers.parse_cookie("__Host-id=a=b; Path=/; SECURE; HttpOnly; SameSite=Strict")
@@ -198,7 +209,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
         elif self.path == "/middle":
             self.send_response(302)
-            self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/new")
+            self.send_header("Location", f"{self.server.scheme}://127.0.0.1:{self.server.server_port}/new")
             self.end_headers()
         elif self.path == "/loop":
             self.send_response(302)
@@ -236,10 +247,149 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class _LocalServer(ThreadingHTTPServer):
+    scheme = "http"
+
     def server_bind(self):
         # The stock version looks up this machine's full host name, which can take half a minute.
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
+
+
+# Made by scripts/make_test_certificates.py: an authority, and three certificates it signed.
+CERTS = Path(__file__).resolve().parent / "certs"
+
+
+class _SecureServer(_LocalServer):
+    """The same local server over HTTPS, showing one of the test certificates."""
+
+    scheme = "https"
+
+    def __init__(self, certificate, newest=None):
+        super().__init__(("127.0.0.1", 0), _Handler)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(CERTS / certificate)
+        if newest:
+            context.maximum_version = newest
+        self.socket = context.wrap_socket(self.socket, server_side=True)
+
+    def handle_error(self, request, client_address):
+        pass  # a client that refuses the certificate hangs up, which half of these tests are about
+
+
+@contextlib.contextmanager
+def https_server(certificate, **options):
+    """Serve over HTTPS for the length of a `with` block; gives the host and port to connect to."""
+    server = _SecureServer(certificate, **options)
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    try:
+        yield "127.0.0.1", server.server_port
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@contextlib.contextmanager
+def trusting_the_test_authority():
+    """Inside the block, a certificate signed by tests/certs/ca.pem counts as one a browser trusts."""
+    real = ssl.create_default_context
+
+    def with_test_authority(*args, **kwargs):
+        context = real(*args, **kwargs)
+        context.load_verify_locations(CERTS / "ca.pem")
+        return context
+
+    with mock.patch.object(ssl, "create_default_context", with_test_authority):
+        yield
+
+
+@contextlib.contextmanager
+def silent_port():
+    """A port that takes a connection and then never says a word."""
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(5)
+        yield listener.getsockname()[1]
+
+
+class HttpsTests(unittest.TestCase):
+    """Runs the certificate and TLS code against an HTTPS server started on this machine."""
+
+    def test_a_certificate_in_order_is_read(self):
+        with trusting_the_test_authority(), https_server("good.pem") as (host, port):
+            info = headers.tls_info(host, port, timeout=5)
+        self.assertEqual((info.trusted, info.error), (True, None))
+        self.assertEqual(info.expires, "2126-01-01")
+        self.assertGreater(info.days_left, 36000)
+        self.assertEqual(info.version, "TLSv1.3")
+
+    def test_the_tls_version_is_the_one_that_was_agreed(self):
+        with trusting_the_test_authority(), https_server("good.pem", newest=ssl.TLSVersion.TLSv1_2) as (host, port):
+            self.assertEqual(headers.tls_info(host, port, timeout=5).version, "TLSv1.2")
+
+    def test_a_site_with_a_certificate_in_order_is_graded_on_its_headers(self):
+        with trusting_the_test_authority(), https_server("good.pem") as (host, port):
+            report = headers.check_url(f"https://{host}:{port}/old", timeout=5)
+        self.assertEqual(report.url, f"https://{host}:{port}/new")
+        self.assertEqual(len(report.hops), 2)
+        self.assertEqual(check(report, "https").status, "pass")
+        self.assertEqual(check(report, "certificate").status, "pass")
+        self.assertIn("expires 2126-01-01", check(report, "certificate").detail)
+        self.assertEqual(check(report, "tls-version").detail, "connected with TLSv1.3")
+        self.assertEqual(check(report, "nosniff").status, "pass")
+        self.assertEqual(check(report, "hsts").status, "fail")
+        self.assertGreater(report.score, 0)
+
+    def test_a_certificate_nobody_vouches_for_fails_the_site_but_its_headers_are_still_read(self):
+        # No trust in the test authority here, so this is what a self-made certificate looks like.
+        with https_server("good.pem") as (host, port):
+            with self.assertRaises(ssl.SSLCertVerificationError):
+                headers.fetch(f"https://{host}:{port}/new", timeout=5)
+            report = headers.check_url(f"https://{host}:{port}/new", timeout=5)
+        self.assertFalse(report.tls.trusted)
+        self.assertTrue(report.tls.error)
+        self.assertEqual((report.grade, report.score), ("F", 0))
+        self.assertEqual(check(report, "certificate").status, "fail")
+        self.assertIn(report.tls.error, check(report, "certificate").detail)
+        self.assertEqual(check(report, "nosniff").status, "pass", "the headers were fetched all the same")
+
+    def test_an_expired_certificate(self):
+        with trusting_the_test_authority(), https_server("expired.pem") as (host, port):
+            info = headers.tls_info(host, port, timeout=5)
+            report = headers.check_url(f"https://{host}:{port}/new", timeout=5)
+        self.assertFalse(info.trusted)
+        self.assertIn("expired", info.error)
+        self.assertEqual(report.grade, "F")
+        self.assertIn("expired", check(report, "certificate").detail)
+
+    def test_a_certificate_made_out_to_another_name(self):
+        with trusting_the_test_authority(), https_server("wrong-name.pem") as (host, port):
+            info = headers.tls_info(host, port, timeout=5)
+        self.assertFalse(info.trusted)
+        self.assertIn("not valid for '127.0.0.1'", info.error)
+
+    def test_a_port_that_does_not_speak_tls_is_not_trusted(self):
+        with silent_port() as port:
+            silent = headers.tls_info("127.0.0.1", port, timeout=0.3)
+        closed = headers.tls_info("127.0.0.1", 9, timeout=2)
+        for info in (silent, closed):
+            self.assertEqual((info.trusted, info.version, info.expires), (False, None, None))
+            self.assertTrue(info.error)
+
+    def test_a_server_that_never_answers_times_out(self):
+        with silent_port() as port:
+            with self.assertRaises(OSError) as caught:
+                headers.fetch(f"http://127.0.0.1:{port}/", timeout=0.3)
+        self.assertIn("timed out fetching", str(caught.exception))
+
+    def test_command_line_on_an_https_site(self):
+        out = io.StringIO()
+        with trusting_the_test_authority(), https_server("good.pem") as (host, port), contextlib.redirect_stdout(out):
+            code = main(["headers", "--fail-below", "D", f"https://{host}:{port}/new"])
+        text = out.getvalue()
+        self.assertIn("PASS  Certificate", text)
+        self.assertIn("trusted, expires 2126-01-01", text)
+        self.assertIn("PASS  TLS version", text)
+        self.assertIn(code, (0, 1))
 
 
 class _NotHttp(socketserver.BaseRequestHandler):
@@ -248,6 +398,13 @@ class _NotHttp(socketserver.BaseRequestHandler):
     def handle(self):
         self.request.recv(4096)
         self.request.sendall(b"SSH-2.0-OpenSSH_9.6 \x1b[31m\r\n")
+
+
+class _HangsUp(socketserver.BaseRequestHandler):
+    """Reads the request and closes the connection without a word."""
+
+    def handle(self):
+        self.request.recv(4096)
 
 
 class _Elsewhere(BaseHTTPRequestHandler):
@@ -369,7 +526,7 @@ class FetchTests(unittest.TestCase):
 
     def test_plain_http_that_redirects(self):
         server = _LocalServer(("127.0.0.1", 0), _Elsewhere)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         try:
             host = f"127.0.0.1:{server.server_port}"
             for location, expected in (
@@ -390,9 +547,20 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(out.getvalue())["url"], self.base + "/new%20page?q=a%20b")
 
+    def test_a_connection_that_is_cut_off_is_an_error_that_names_the_address(self):
+        with socketserver.TCPServer(("127.0.0.1", 0), _HangsUp) as other:
+            threading.Thread(target=other.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+            try:
+                url = f"http://127.0.0.1:{other.server_address[1]}/"
+                with self.assertRaises(OSError) as caught:
+                    headers.fetch(url, timeout=5)
+                self.assertEqual(str(caught.exception), f"could not fetch {url} (the connection was cut off before an answer came)")
+            finally:
+                other.shutdown()
+
     def test_something_that_is_not_a_web_server_is_an_error_not_a_crash(self):
         with socketserver.TCPServer(("127.0.0.1", 0), _NotHttp) as other:
-            threading.Thread(target=other.serve_forever, daemon=True).start()
+            threading.Thread(target=other.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
             try:
                 address = f"127.0.0.1:{other.server_address[1]}"
                 with self.assertRaises(OSError) as caught:
@@ -422,6 +590,8 @@ class FetchTests(unittest.TestCase):
         self.assertIn("reached after 2 redirects", text)
         self.assertIn("Grade: F (0/100)", text)
         self.assertIn("fix: add  X-Frame-Options: DENY", text)
+        missing = headers.render_text(headers.check_url(self.base + "/missing", timeout=5))
+        self.assertIn("the server answered 404, so these are the headers of an error page", missing)
 
     def test_address_that_is_not_a_web_address(self):
         with self.assertRaises(ValueError):

@@ -32,7 +32,7 @@ jobs:
         with:
           python-version: "3.15"
       # The floor sits a little under the measured number, so it only fails when coverage really drops.
-      - run: python scripts/coverage_report.py --missing --fail-under 95
+      - run: python scripts/coverage_report.py --missing --fail-under 97
 
   install:
     name: Installed copy works

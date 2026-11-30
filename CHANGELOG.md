@@ -44,6 +44,8 @@ What changed in each version of famw, newest first.
   followed, and so is an address you type. A redirect that cannot be read at
   all (a port that is not a number), and an answer that is not from a web
   server, stop the check with a message and exit code `2`.
+- `famw headers` names the address when a server hangs up before answering.
+  The message was only the system's "Connection reset by peer".
 - `famw headers` tells the server its real version. It said
   `famw-headers/0.1` whatever the version was.
 
@@ -52,7 +54,12 @@ What changed in each version of famw, newest first.
 - `scripts/coverage_report.py` shows which statements of famw the tests run,
   module by module, using only the standard library. With `--fail-under N`
   it exits with `1` when the total is under N percent, and CI now runs it
-  that way with a floor of 95%.
+  that way with a floor of 97%.
+- Tests for the HTTPS side of `famw headers`, run against a server started on
+  this machine with the test certificates in `tests/certs/`: a certificate in
+  order, an expired one, one for another host name and one nobody vouches
+  for. With tests for `python3 -m famw` and for starting and stopping
+  `famw web`, the tests now run 97.9% of the statements, up from 95.7%.
 
 ## 1.0.1 (2026-11-29)
 

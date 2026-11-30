@@ -186,6 +186,9 @@ def fetch(url: str, timeout: float = 15.0, verify: bool = True) -> Page:
             raise OSError(f"could not fetch {current} ({err.reason})") from None
         except (socket.timeout, TimeoutError):
             raise OSError(f"timed out fetching {current}") from None
+        except ConnectionError:
+            # urllib names the address only for what goes wrong while sending; this is while reading the answer.
+            raise OSError(f"could not fetch {current} (the connection was cut off before an answer came)") from None
         except http.client.InvalidURL:
             raise OSError(f"could not fetch {current} (it cannot be sent as a request)") from None
         except http.client.HTTPException as err:

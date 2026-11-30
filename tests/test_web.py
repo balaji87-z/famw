@@ -4,9 +4,12 @@ import http.client
 import io
 import json
 import re
+import socket
+import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from famw import headers, web
 from famw.cli import main
@@ -200,6 +203,11 @@ class GuardTests(WebCase):
         self.assertEqual(status, 413)
         self.assertIn("25 MB", json.loads(body)["error"])
 
+    def test_a_request_must_say_how_long_it_is(self):
+        for length, expected in (("", 411), ("many", 411), ("-5", 400)):
+            status, _, _ = self.request("POST", "/api/ioc", raw=b"", headers_={"Content-Type": "application/json", "Content-Length": length})
+            self.assertEqual(status, expected, length)
+
     def test_broken_json_is_refused(self):
         for raw in (b"{not json", b"[1, 2]", b'"text"', b"\xff\xfe"):
             status, _, _ = self.request("POST", "/api/ioc", raw=raw, headers_={"Content-Type": "application/json"})
@@ -387,7 +395,58 @@ class ToolTests(WebCase):
         self.assertIn("RuntimeError", data["error"])
 
 
+class MissingFileTests(unittest.TestCase):
+    """A copy of famw that was installed without some of its files says so; it does not crash."""
+
+    def test_a_sample_that_is_not_installed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = web.App(samples_dir=Path(folder))
+            with self.assertRaises(web.ApiError) as caught:
+                app.sample("jwt/weak_secret.jwt")
+        self.assertEqual((caught.exception.status, str(caught.exception)), (404, "That sample is not installed."))
+
+    def test_a_page_file_that_is_not_installed(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(web, "UI_DIR", Path(folder)):
+            server = web.make_server(0)
+            threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+            try:
+                connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+                connection.request("GET", "/")
+                self.assertEqual(connection.getresponse().status, 404)
+                connection.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_a_log_with_no_readable_times_has_no_timeline(self):
+        self.assertIsNone(web.log_timeline(["not a log line", ""], set()))
+
+
 class CommandTests(unittest.TestCase):
+    def run_until_ctrl_c(self, *options):
+        """Run `famw web` with Ctrl+C pressed the moment it starts serving: (exit code, what it printed, the timer)."""
+        out = io.StringIO()
+        with mock.patch.object(web.Server, "serve_forever", side_effect=KeyboardInterrupt), mock.patch.object(web.threading, "Timer") as timer:
+            with contextlib.redirect_stdout(out):
+                code = main(["web", "--port", "0", *options])
+        return code, out.getvalue(), timer
+
+    def test_it_says_where_it_is_and_stops_on_ctrl_c(self):
+        code, text, timer = self.run_until_ctrl_c("--no-browser")
+        self.assertEqual(code, 0)
+        port = int(re.search(r"famw web is running at http://127\.0\.0\.1:(\d+)/", text).group(1))
+        self.assertIn("Press Ctrl+C to stop.", text)
+        self.assertTrue(text.endswith("Stopped.\n"))
+        timer.assert_not_called()
+        with self.assertRaises(OSError, msg="the port is closed again"):
+            socket.create_connection(("127.0.0.1", port), timeout=2).close()
+
+    def test_it_opens_the_browser_at_its_own_address(self):
+        code, text, timer = self.run_until_ctrl_c()
+        url = re.search(r"http://127\.0\.0\.1:\d+/", text).group(0)
+        timer.assert_called_once_with(0.3, web.webbrowser.open, args=(url,))
+        timer.return_value.start.assert_called_once_with()
+
     def test_the_server_listens_on_this_machine_only(self):
         server = web.make_server(0)
         try:

@@ -59,7 +59,7 @@ python3 scripts/coverage_report.py --missing
 
 That runs the same tests and lists the statements they never reached. It uses
 Python's own tracing hook, so there is still nothing to install. Add
-`--fail-under 95` to make it exit with `1` when the tests run less than 95% of
+`--fail-under 97` to make it exit with `1` when the tests run less than 97% of
 the statements; CI does that on every push, so the number cannot drop
 unnoticed.
 
