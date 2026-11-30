@@ -2,6 +2,38 @@
 
 What changed in each version of famw, newest first.
 
+## Unreleased
+
+Fixes to `famw ioc` from a review of how it finds domains.
+
+### Fixed
+
+- The host behind any URL scheme is found. `ldap://evil.com/a` (as in a
+  Log4Shell string), `ssh://`, `tcp://`, `wss://` and the like listed nothing
+  before; now the URL and its host are both listed. A host is also read from
+  a link without a scheme (`//cdn.evil.com/x.js`), a network share
+  (`\\files.evil.com\share`), a wildcard (`*.evil.com`) and a URL with
+  escaped slashes (`http:\/\/evil.com\/a`).
+- An ending written alone no longer marks every file with that ending as a
+  domain. One `[.]md` or one regular expression such as `\.zip$` used to make
+  `README.md` or `invoice.zip` appear in the domain list.
+- An escaped dot (`setup\.sh`) is still read as a dot but no longer counts as
+  defanged.
+- A function call (`logger.info(...)`, `match.group(1)`) and an ending on its
+  own (`co.uk`) are no longer listed as domains.
+- A URL host written with a trailing dot (`http://evil.com./x`) is listed as
+  a domain.
+- Large inputs no longer take time that grows with the square of their size.
+  20,000 defanged domains took 13 seconds and a 200,000-character string
+  with no spaces took 57 seconds on the machine they were measured on; both
+  now take under a tenth of a second.
+
+### Added
+
+- 25 tests for `famw ioc`, covering these fixes and rules that had no test:
+  what may come before and after a name, all 55 ambiguous endings, and the
+  text after a URL or an email address.
+
 ## 1.0.0 (2026-11-28)
 
 The first version meant to be installed and relied on. The six tools and the

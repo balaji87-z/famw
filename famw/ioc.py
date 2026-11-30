@@ -20,7 +20,7 @@ import sys
 from dataclasses import asdict, dataclass
 from urllib.parse import urlsplit
 
-from famw.domains import suffix_list
+from famw.domains import public_suffix_length, suffix_list
 
 TYPES = ("url", "domain", "ipv4", "ipv6", "email", "md5", "sha1", "sha256", "sha512", "cve")
 TYPE_TITLES = {
@@ -88,7 +88,11 @@ INTERNAL_NETWORKS = tuple(
 # so that later steps can tell "evil[.]sh" (meant as a domain) from "setup.sh".
 MARK = "\x00"
 
-DEFANGED_DOT = re.compile(r"\[\s*(?:\.|dot)\s*\]|\(\s*(?:\.|dot)\s*\)|\{\s*(?:\.|dot)\s*\}|\\\.", re.I)
+DEFANGED_DOT = re.compile(r"\[\s*(?:\.|dot)\s*\]|\(\s*(?:\.|dot)\s*\)|\{\s*(?:\.|dot)\s*\}", re.I)
+# An escaped dot or slash ("evil\.com", "http:\/\/") is read as the plain character, but it
+# marks nothing: "setup\.sh" is how a regular expression writes a file name.
+ESCAPED = re.compile(r"\\([./])")
+NAME_CHARS = re.compile(rf"[\w{MARK}.-]+")
 DEFANGED_OTHER = (
     (re.compile(r"\[\s*://\s*\]"), "://"),
     (re.compile(r"\[\s*:\s*\]"), ":"),
@@ -98,10 +102,16 @@ DEFANGED_OTHER = (
     (re.compile(r"\bfxp(s?)(?=://)", re.I), r"ftp\1"),
 )
 
-URL = re.compile(r"\b(?:https?|ftps?)://[^\s<>\"'`\x00-\x1f]+", re.I)
+# Any scheme counts ("ldap://", "ssh://", "tcp://"): the host behind it is an indicator
+# whatever the protocol. The length limit keeps a long unbroken string from being rescanned.
+URL = re.compile(r"(?:\b(?:https?|ftps?)|(?<![\w.+-])[a-z][a-z0-9]{1,15})://[^\s<>\"'`\x00-\x1f]+", re.I)
 EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(?![\w-])", re.I)
+# A name cannot start in the middle of a word, an email address or a path. It can follow
+# "//" or "\\" (the host of a link or of a network share) and "*." (a wildcard).
 DOMAIN = re.compile(
-    r"(?<![\w@/.\\-])((?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+(?:xn--[a-z0-9-]{1,59}|[a-z]{2,24}))(?![\w-])", re.I
+    r"(?:(?<![\w@/.\\-])|(?<=(?<![\w/])//)|(?<=(?<![\w:\\])\\\\)|(?<=(?<![\w/\\])\*\.))"
+    r"((?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+(?:xn--[a-z0-9-]{1,59}|[a-z]{2,24}))(?![\w-])",
+    re.I,
 )
 IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w]|\.\d)")
 IPV6 = re.compile(r"(?<![\w:.])(?:[0-9a-f]{0,4}:){2,7}(?:[0-9a-f]{1,4}|(?:\d{1,3}\.){3}\d{1,3})?(?![\w:.])", re.I)
@@ -138,6 +148,7 @@ def defang(value: str) -> str:
 def _mark(text: str) -> str:
     text = text.replace(MARK, " ")
     text = DEFANGED_DOT.sub(MARK, text)
+    text = ESCAPED.sub(r"\1", text)
     for pattern, replacement in DEFANGED_OTHER:
         text = pattern.sub(replacement, text)
     return text
@@ -174,6 +185,9 @@ def _valid_domain(name: str, marked_as_domain: bool) -> bool:
         return False
     if ending in AMBIGUOUS_TLDS and not marked_as_domain:
         return False
+    # "co.uk" on its own is an ending, not a name anybody registered.
+    if public_suffix_length(labels) >= len(labels):
+        return False
     return not all(label.isdigit() for label in labels[:-1])
 
 
@@ -208,11 +222,18 @@ class _Collector:
 def extract(text: str, include_internal: bool = False) -> list[Indicator]:
     """Return every distinct indicator in the text, in the order of TYPES then first appearance."""
     marked = _mark(text)
-    # Hosts that the author wrote defanged, such as "evil[.]sh".
-    defanged_names = {
-        token.replace(MARK, ".").strip(".").lower()
-        for token in re.findall(rf"[\w.-]*{MARK}[\w{MARK}.-]*", marked)
-    }
+    # Hosts that the author wrote defanged, such as "evil[.]sh", and each of those together
+    # with its parents ("b.sh" for "a[.]b[.]sh"). Only names of two labels or more are looked
+    # up in these, so an ending written alone ("[.]sh") marks nothing.
+    defanged_names: set[str] = set()
+    defanged_or_parent: set[str] = set()
+    if MARK in marked:
+        for run in NAME_CHARS.finditer(marked):
+            if MARK not in run.group(0):
+                continue
+            labels = run.group(0).replace(MARK, ".").strip(".").lower().split(".")
+            defanged_names.add(".".join(labels))
+            defanged_or_parent.update(".".join(labels[start:]) for start in range(len(labels) - 1))
     text = marked.replace(MARK, ".")
     collector = _Collector(text, include_internal)
     blanked = list(text)
@@ -223,7 +244,7 @@ def extract(text: str, include_internal: bool = False) -> list[Indicator]:
     for match in URL.finditer(text):
         url = _trim_url(match.group(0))
         try:
-            host = (urlsplit(url).hostname or "").lower()
+            host = (urlsplit(url).hostname or "").lower().rstrip(".")
         except ValueError:
             continue
         if not host:
@@ -253,7 +274,13 @@ def extract(text: str, include_internal: bool = False) -> list[Indicator]:
             collector.add_address(candidate, match.start())
     for match in DOMAIN.finditer(remaining):
         name = match.group(1).lower()
-        marked_as_domain = any(token == name or token.endswith("." + name) or name.endswith("." + token) for token in defanged_names)
+        labels = name.split(".")
+        marked_as_domain = name in defanged_or_parent or any(
+            ".".join(labels[start:]) in defanged_names for start in range(1, len(labels) - 1)
+        )
+        # "logger.info(" is a function call, whatever its ending.
+        if not marked_as_domain and remaining[match.end() : match.end() + 1] == "(":
+            continue
         if _valid_domain(name, marked_as_domain):
             collector.add("domain", name, match.start())
     for match in HASH.finditer(remaining):

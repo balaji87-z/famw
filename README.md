@@ -226,6 +226,13 @@ CVE numbers (2)
 It finds URLs, domains, IPv4 and IPv6 addresses, email addresses, MD5, SHA-1,
 SHA-256 and SHA-512 hashes, and CVE numbers. Repeats are merged and counted.
 
+A URL can have any scheme, not only `http` and `ftp`: `ldap://evil.com/a`
+inside a Log4Shell string, `ssh://`, `tcp://` and `wss://` are listed, and so
+is the host of each. A host is also read from a link without a scheme
+(`//cdn.evil.com/x.js`), from a network share (`\\files.evil.com\share`), from
+a wildcard (`*.evil.com`) and from a URL whose slashes are escaped
+(`http:\/\/evil.com\/a`), as in JSON.
+
 Options:
 
 - `--csv` or `--json` for output you can load into a spreadsheet or a SIEM.
@@ -257,7 +264,13 @@ something else. There are 55 such endings: file extensions (`setup.sh`,
 (`os.name`, `file.read`, `array.map`) and the tail of app identifiers
 (`com.bank.android`). A name ending in one of them is listed only when the
 text marks it as a domain, by writing it defanged (`evil[.]name`) or using it
-in a URL. The full list is `AMBIGUOUS_TLDS` in `famw/ioc.py`.
+in a URL. The full list is `AMBIGUOUS_TLDS` in `famw/ioc.py`. A backslash
+before the dot (`setup\.sh`) is not such a mark, because that is how a regular
+expression writes a file name.
+
+Two more things are left out whatever their ending: a name directly followed
+by `(`, which is a function call (`logger.info(...)`, `match.group(1)`), and
+an ending on its own (`co.uk`), which nobody can register.
 
 Limits to know about:
 
@@ -271,6 +284,9 @@ Limits to know about:
 - Code still produces false matches on endings that are mostly domains:
   `socket.io`, `self.id`, `System.Net`. Read the domain list of a report that
   quotes code with that in mind.
+- Some real names are still missed: a name made only of numbers (`163.com`),
+  a name in another script unless it is written in its `xn--` form
+  (`münchen.de`), and a name with a leading dot (`.evil.com`).
 - The 55 endings were chosen by measurement on 28 November 2026. Against the
   earlier built-in list of about 440 endings, the full list found 115 more
   domains across 48 endings (`.casa`, `.ooo`, `.ovh`, `.moe` and others) in 190

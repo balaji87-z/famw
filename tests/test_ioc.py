@@ -2,6 +2,7 @@ import contextlib
 import csv
 import io
 import json
+import time
 import unittest
 from pathlib import Path
 
@@ -28,6 +29,9 @@ class RefangTests(unittest.TestCase):
             "user[@]evil[.]com": "user@evil.com",
             "user(at)evil[dot]com": "user@evil.com",
             "evil\\.com": "evil.com",
+            "evil[ . ]com": "evil.com",
+            "EVIL[DOT]COM": "EVIL.COM",
+            "http:\\/\\/evil.com\\/a": "http://evil.com/a",
         }
         for written, real in cases.items():
             with self.subTest(written=written):
@@ -111,6 +115,69 @@ class DomainTests(unittest.TestCase):
         found = ioc.extract("mail boss@corp-mail.example now")
         self.assertEqual([(i.type, i.value) for i in found], [("email", "boss@corp-mail.example")])
 
+    def test_the_part_of_an_email_before_the_at_sign_is_not_a_domain(self):
+        found = ioc.extract("mail admin.co@evil.example now")
+        self.assertEqual([(i.type, i.value) for i in found], [("email", "admin.co@evil.example")])
+
+    def test_email_with_an_ending_that_does_not_exist_is_not_listed(self):
+        self.assertEqual(values("ask who@host.notarealending"), [])
+
+    def test_every_ambiguous_ending_needs_a_mark(self):
+        for ending in sorted(ioc.AMBIGUOUS_TLDS):
+            with self.subTest(ending=ending):
+                self.assertEqual(values(f"seen x9.{ending} today", "domain"), [])
+                self.assertEqual(values(f"seen x9[.]{ending} today", "domain"), [f"x9.{ending}"])
+
+    def test_a_defanged_name_marks_its_parent_and_its_subdomains(self):
+        self.assertEqual(values("panel at evil[.]sh, later cdn.evil.sh", "domain"), ["evil.sh", "cdn.evil.sh"])
+        self.assertEqual(values("panel at cdn[.]evil[.]sh, later evil.sh", "domain"), ["cdn.evil.sh", "evil.sh"])
+        self.assertEqual(values("panel at EVIL[.]SH, not other.sh", "domain"), ["evil.sh"])
+
+    def test_an_ending_written_alone_marks_nothing(self):
+        self.assertEqual(values("files with the [.]md ending, such as README.md and notes.md"), [])
+        self.assertEqual(values("rule /\\.zip$/ matched invoice.zip and photos.zip"), [])
+
+    def test_an_escaped_dot_is_a_dot_but_not_a_mark(self):
+        self.assertEqual(values("grep 'setup\\.sh' found setup.sh"), [])
+        self.assertEqual(values("markdown writes evil\\.com", "domain"), ["evil.com"])
+
+    def test_an_ending_on_its_own_is_not_a_domain(self):
+        text = "registered under co.uk or com.au, like evil.co.uk"
+        self.assertEqual(values(text, "domain"), ["evil.co.uk"])
+
+    def test_function_calls_are_not_domains(self):
+        text = "logger.info('x'); requests.post(url); match.group(1); self.app.run()"
+        self.assertEqual(values(text), [])
+        self.assertEqual(values("evil.info (the C2) and bad[.]run(", "domain"), ["evil.info", "bad.run"])
+
+    def test_wildcard_names(self):
+        self.assertEqual(values("certificate for *.evil.com", "domain"), ["evil.com"])
+        self.assertEqual(values("copy .env.example, then ls /srv/*.config.dev"), [])
+
+    def test_host_of_a_link_without_a_scheme_and_of_a_network_share(self):
+        text = 'loads <script src="//cdn.evil.com/x.js"> and copies to \\\\files.evil.net\\share'
+        self.assertEqual(values(text, "domain"), ["cdn.evil.com", "files.evil.net"])
+
+    def test_paths_are_not_domains(self):
+        text = "/usr/bin/setup.com a//b.com C:\\tools\\evil.com C:\\\\Users\\\\bob\\\\notes.app docs/index.dev"
+        self.assertEqual(values(text), [])
+
+    def test_a_name_does_not_start_or_stop_inside_a_longer_word(self):
+        self.assertEqual(values("-x.com a..b.com @handle.com evil.com-backup evil.com_old"), [])
+        self.assertEqual(values("(evil.com), <b.org>; c.net: d.io.", "domain"), ["evil.com", "b.org", "c.net", "d.io"])
+
+    def test_names_made_of_numbers_only_are_not_domains(self):
+        self.assertEqual(values("at 10.30.am and 5.45.pm"), [])
+        self.assertEqual(values("mail.163.com and a1.2.com", "domain"), ["mail.163.com", "a1.2.com"])
+
+    def test_label_shapes(self):
+        longest = "a" * 63
+        self.assertEqual(values(f"_dmarc.evil.example and {longest}.example", "domain"), ["_dmarc.evil.example", f"{longest}.example"])
+        self.assertEqual(values(f"a{longest}.example"), [])
+
+    def test_internal_host_endings(self):
+        self.assertEqual(values("web.test, printer.local and nas.lan", "domain"), ["web.test", "printer.local", "nas.lan"])
+
 
 class UrlTests(unittest.TestCase):
     def test_trailing_punctuation_is_not_part_of_the_url(self):
@@ -127,6 +194,34 @@ class UrlTests(unittest.TestCase):
 
     def test_file_names_inside_a_url_path_are_not_domains(self):
         self.assertEqual(values("http://a.example/files/other.com/report.pl", "domain"), ["a.example"])
+
+    def test_names_in_the_rest_of_a_url_are_not_domains(self):
+        self.assertEqual(values("http://a.example/go?next=other.com#frag.other.net", "domain"), ["a.example"])
+
+    def test_any_scheme_is_a_url_and_its_host_is_listed(self):
+        text = "${jndi:ldap://evil.com/a} then ssh://b.evil.com, tcp://c.evil.com:443 and wss://d.evil.sh/ws"
+        self.assertEqual(values(text, "url"), ["ldap://evil.com/a", "ssh://b.evil.com", "tcp://c.evil.com:443", "wss://d.evil.sh/ws"])
+        self.assertEqual(values(text, "domain"), ["evil.com", "b.evil.com", "c.evil.com", "d.evil.sh"])
+
+    def test_http_inside_a_longer_scheme_is_still_found(self):
+        text = "pip install git+https://y.example/b, e.g.http://x.example/a"
+        self.assertEqual(values(text, "url"), ["https://y.example/b", "http://x.example/a"])
+
+    def test_url_with_escaped_slashes(self):
+        found = [(i.type, i.value) for i in ioc.extract('{"url":"hxxp:\\/\\/evil[.]example\\/a"}')]
+        self.assertEqual(found, [("url", "http://evil.example/a"), ("domain", "evil.example")])
+
+    def test_url_host_is_lowercased_and_loses_a_trailing_dot(self):
+        self.assertEqual(values("http://EVIL.Example/x and http://other.example./y", "domain"), ["evil.example", "other.example"])
+
+    def test_url_host_that_is_not_a_domain(self):
+        text = "http://localhost/x http://foo.notarealending/y http://a..example/q file:///etc/hosts http://[::1/z"
+        self.assertEqual(values(text, "domain"), [])
+        self.assertEqual(values(text, "url"), ["http://localhost/x", "http://foo.notarealending/y", "http://a..example/q"])
+
+    def test_a_host_seen_only_in_a_url_counts_once(self):
+        found = {i.value: i.count for i in ioc.extract("http://a.example/x and http://a.example/y")}
+        self.assertEqual(found["a.example"], 1)
 
 
 class HashAndCveTests(unittest.TestCase):
@@ -156,6 +251,27 @@ class CountingTests(unittest.TestCase):
 
     def test_empty_text(self):
         self.assertEqual(ioc.extract(""), [])
+
+
+class SpeedTests(unittest.TestCase):
+    """Inputs that once took time growing with the square of their size. The limits are loose on purpose."""
+
+    def timed(self, text):
+        started = time.perf_counter()
+        found = ioc.extract(text)
+        return found, time.perf_counter() - started
+
+    def test_a_long_list_of_defanged_domains(self):
+        found, seconds = self.timed("\n".join(f"host{n}[.]evil{n}[.]com" for n in range(20000)))
+        self.assertEqual(len(found), 20000)
+        self.assertLess(seconds, 5)
+
+    def test_a_long_unbroken_string(self):
+        for filler in ("a" * 200000, "a.b-" * 50000, "ab://" * 40000):
+            with self.subTest(filler=filler[:8]):
+                found, seconds = self.timed(filler + " then evil[.]com")
+                self.assertIn("evil.com", [i.value for i in found])
+                self.assertLess(seconds, 5)
 
 
 class SampleReportTests(unittest.TestCase):
@@ -218,6 +334,11 @@ class CommandLineTests(unittest.TestCase):
     def test_json_output(self):
         code, text = self.run_cli("ioc", "--json", "--types", "cve", str(SAMPLE))
         self.assertEqual([item["value"] for item in json.loads(text)], ["CVE-2026-21887", "CVE-2025-0411"])
+
+    def test_json_output_can_be_defanged(self):
+        code, text = self.run_cli("ioc", "--json", "--defang", stdin="evil.com 203.0.113.9 CVE-2026-1234")
+        self.assertEqual(code, 0)
+        self.assertEqual([item["value"] for item in json.loads(text)], ["evil[.]com", "203[.]0[.]113[.]9", "CVE-2026-1234"])
 
     def test_unknown_type_is_an_error(self):
         code, _ = self.run_cli("ioc", "--types", "bananas", str(SAMPLE))
