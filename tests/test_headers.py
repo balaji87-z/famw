@@ -5,7 +5,9 @@ import socketserver
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
+import famw
 from famw import headers
 from famw.cli import main
 
@@ -19,6 +21,15 @@ GOOD = [
     ("Server", "nginx"),
 ]
 GOOD_TLS = headers.TlsInfo(version="TLSv1.3", trusted=True, expires="2027-06-01", days_left=180)
+
+# Where a hostile site might send the tool instead of to another web page.
+LOCAL_FILE = (Path(__file__).resolve().parent.parent / "README.md").as_uri()
+NOT_WEB = {
+    "/to-file": LOCAL_FILE,
+    "/to-ftp": "ftp://127.0.0.1/pub/file.txt",
+    "/to-data": "data:text/plain,hello",
+    "/to-script": "javascript:alert(1)",
+}
 
 
 def page(header_list=GOOD, url="https://site.example/", status=200, replace=None, remove=()):
@@ -180,6 +191,18 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/loop")
             self.end_headers()
+        elif self.path in NOT_WEB:
+            self.send_response(302)
+            self.send_header("Location", NOT_WEB[self.path])
+            self.end_headers()
+        elif self.path == "/to-escape":
+            self.send_response(302)
+            self.send_header("Location", "file:///x\x1b[31mred")
+            self.end_headers()
+        elif self.path == "/via-web-to-file":
+            self.send_response(301)
+            self.send_header("Location", "/to-file")
+            self.end_headers()
         elif self.path == "/missing":
             self.send_response(404)
             self.send_header("X-Frame-Options", "DENY")
@@ -190,6 +213,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", "a=1")
             self.send_header("Set-Cookie", "b=2; HttpOnly")
             self.send_header("X-Seen-Origin", self.headers.get("Origin", ""))
+            self.send_header("X-Seen-Agent", self.headers.get("User-Agent", ""))
             self.end_headers()
             self.wfile.write(b"ok")
 
@@ -229,6 +253,10 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(result.get_all("set-cookie"), ["a=1", "b=2; HttpOnly"])
         self.assertEqual(result.get("X-Seen-Origin"), headers.PROBE_ORIGIN)
 
+    def test_it_tells_the_server_which_version_of_famw_is_asking(self):
+        result = headers.fetch(self.base + "/new", timeout=5)
+        self.assertIn(f"famw-headers/{famw.__version__};", result.get("X-Seen-Agent"))
+
     def test_error_pages_still_have_their_headers_read(self):
         result = headers.fetch(self.base + "/missing", timeout=5)
         self.assertEqual((result.status, result.get("X-Frame-Options")), (404, "DENY"))
@@ -238,6 +266,38 @@ class FetchTests(unittest.TestCase):
             headers.fetch(self.base + "/loop", timeout=5)
         with self.assertRaises(OSError):
             headers.fetch("http://127.0.0.1:9/", timeout=2)
+
+    def test_a_redirect_that_leaves_the_web_is_not_followed(self):
+        for path, target in NOT_WEB.items():
+            with self.assertRaises(OSError, msg=path) as caught:
+                headers.fetch(self.base + path, timeout=5)
+            message = str(caught.exception)
+            self.assertIn("not a web address", message, path)
+            self.assertIn(self.base + path, message, "says which address sent it there")
+            self.assertIn(target, message, "says where it was sent")
+
+    def test_a_later_redirect_that_leaves_the_web_is_not_followed_either(self):
+        with self.assertRaises(OSError) as caught:
+            headers.fetch(self.base + "/via-web-to-file", timeout=5)
+        self.assertIn(self.base + "/to-file redirects to", str(caught.exception))
+
+    def test_only_web_addresses_are_ever_opened(self):
+        for url in (LOCAL_FILE, "ftp://127.0.0.1/pub/file.txt", "data:text/plain,hello"):
+            with self.assertRaises(ValueError, msg=url):
+                headers.fetch(url, timeout=5)
+
+    def test_command_line_stops_at_a_redirect_that_leaves_the_web(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(["headers", self.base + "/to-file"])
+        self.assertEqual(code, 2)
+        self.assertEqual(out.getvalue(), "", "no report, so nothing about the file is shown")
+        self.assertIn("not a web address", err.getvalue())
+
+    def test_a_redirect_target_cannot_write_to_the_terminal(self):
+        with self.assertRaises(OSError) as caught:
+            headers.fetch(self.base + "/to-escape", timeout=5)
+        self.assertNotIn("\x1b", str(caught.exception))
 
     def test_plain_http_behaviour(self):
         self.assertEqual(headers.plain_http_behaviour(f"127.0.0.1:{self.server.server_port}", timeout=5), "serves")

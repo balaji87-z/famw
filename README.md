@@ -431,6 +431,8 @@ Limits to know about:
 Give it a web address. It fetches the page the way a browser would, follows
 redirects, and grades the protections the server switches on. It sends a few
 ordinary GET requests and nothing else, so it is safe to point at any site.
+A redirect is followed only to another `http` or `https` address; if a site
+redirects anywhere else, such as to a `file:` address, famw stops and says so.
 
 ```
 $ python3 -m famw headers example.com

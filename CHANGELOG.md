@@ -4,11 +4,23 @@ What changed in each version of famw, newest first.
 
 ## Unreleased
 
+### Fixed
+
+- `famw headers` no longer follows a redirect that leaves the web. A site
+  could answer with `Location: file:///some/file` (or an `ftp:` or `data:`
+  address) and famw opened it. Nothing from the file was shown or sent
+  anywhere, but famw should not open a local file because a website said so,
+  and what came next was wrong: with `--json`, and in `famw web`, the file was
+  graded as if it were a page, and without `--json` the command crashed. Now
+  only `http` and `https` addresses are ever opened, and such a redirect stops
+  the check with a message and exit code `2`.
+- `famw headers` tells the server its real version. It said
+  `famw-headers/0.1` whatever the version was.
+
 ### Added
 
 - `scripts/coverage_report.py` shows which statements of famw the tests run,
-  module by module, using only the standard library. Nothing in the tools
-  themselves changed.
+  module by module, using only the standard library.
 
 ## 1.0.1 (2026-11-29)
 

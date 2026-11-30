@@ -20,7 +20,9 @@ import urllib.request
 from dataclasses import asdict, dataclass, field
 from urllib.parse import urljoin, urlsplit
 
-USER_AGENT = "Mozilla/5.0 (compatible; famw-headers/0.1; security header check)"
+from famw import __version__
+
+USER_AGENT = f"Mozilla/5.0 (compatible; famw-headers/{__version__}; security header check)"
 PROBE_ORIGIN = "https://famw-origin-check.example"
 MAX_REDIRECTS = 10
 HSTS_MIN_AGE = 15552000  # 180 days, the shortest period commonly accepted as adequate
@@ -99,7 +101,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _is_web_address(url: str) -> bool:
+    return urlsplit(url).scheme.lower() in ("http", "https")
+
+
 def _open_once(url: str, timeout: float, verify: bool, origin: str | None = None) -> tuple[int, list[tuple[str, str]]]:
+    # urllib would also open file:, ftp: and data: addresses, and a server chooses where a redirect points.
+    if not _is_web_address(url):
+        raise ValueError(f"{url!r} is not a web address")
     context = ssl.create_default_context()
     if not verify:
         context.check_hostname = False
@@ -132,8 +141,12 @@ def fetch(url: str, timeout: float = 15.0, verify: bool = True) -> Page:
             raise OSError(f"timed out fetching {current}") from None
         location = next((value for key, value in headers if key.lower() == "location"), None)
         if status in (301, 302, 303, 307, 308) and location:
+            target = urljoin(current, location)
+            if not _is_web_address(target):
+                # repr, because the server wrote the target and it is about to be shown in a terminal
+                raise OSError(f"{current} redirects to {target[:200]!r}, which is not a web address, so it was not followed")
             hops.append(Hop(current, status, location))
-            current = urljoin(current, location)
+            current = target
             continue
         return Page(current, status, headers, hops)
     raise OSError(f"more than {MAX_REDIRECTS} redirects starting from {url}")
