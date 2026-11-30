@@ -21,7 +21,7 @@ import urllib.request
 from dataclasses import asdict, dataclass, field
 from urllib.parse import urljoin, urlsplit
 
-from famw import __version__
+from famw import __version__, terminal
 
 USER_AGENT = f"Mozilla/5.0 (compatible; famw-headers/{__version__}; security header check)"
 PROBE_ORIGIN = "https://famw-origin-check.example"
@@ -670,7 +670,7 @@ def render_text(report: Report) -> str:
         lines.append(f"        {check.detail}")
         if check.fix:
             lines.append(f"        fix: {check.fix}")
-    return "\n".join(lines)
+    return terminal.join_lines(lines)
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:

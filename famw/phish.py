@@ -21,6 +21,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from famw import terminal
 from famw.domains import BRANDS, is_ip, lookalike, registrable_domain, shared_host
 
 SEVERITY_POINTS = {"high": 40, "medium": 20, "low": 8, "info": 0}
@@ -729,7 +730,7 @@ def render_text(report: Report) -> str:
 
     if report.verdict == "no strong signs of phishing":
         lines += ["", "This is not proof the message is safe; it only means none of the checks fired strongly."]
-    return "\n".join(lines)
+    return terminal.join_lines(lines)
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:

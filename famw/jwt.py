@@ -24,6 +24,8 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from famw import terminal
+
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
 
 HMAC_ALGORITHMS = {"HS256": hashlib.sha256, "HS384": hashlib.sha384, "HS512": hashlib.sha512}
@@ -505,7 +507,7 @@ def render_text(report: Report) -> str:
         "This reads the token only. It cannot tell you whether the service that issued it checks",
         "the signature, the expiry or the audience; test that against the service itself.",
     ]
-    return "\n".join(lines)
+    return terminal.join_lines(lines)
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:

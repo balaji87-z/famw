@@ -36,6 +36,12 @@ something exit with `0` when they found nothing notable, `1` when they found
 something worth a look, and `2` when they could not run. `famw ioc` only
 extracts, so it exits `0` whenever it ran.
 
+The reports quote text an attacker wrote: a subject line, a log line, a claim
+in a token. So that such text cannot take over your terminal, the text
+reports print control characters, line breaks inside a quoted value and
+right-to-left overrides as visible codes such as `\x1b`, `\n` and `\u202e`.
+`--json` output writes them as JSON escapes, as JSON always does.
+
 Run the tests with:
 
 ```sh

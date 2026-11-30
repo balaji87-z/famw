@@ -6,6 +6,19 @@ What changed in each version of famw, newest first.
 
 ### Fixed
 
+- Text from the input can no longer send control codes to the terminal. The
+  text reports of all six tools printed what they quoted as it was, so an
+  email whose subject or attachment name held terminal escape codes could
+  recolour or hide lines of the `famw phish` report or change the window
+  title, and a line break inside a quoted value could start a made-up report
+  line. The same went for a browser string in a log, a claim in a token, a
+  package name in a lockfile, a header a server sent and a URL in a text.
+  Control characters, line breaks inside a value and right-to-left overrides
+  are now printed as visible codes (`\x1b`, `\n`, `\u202e`), in the reports,
+  in `famw ioc --csv` and in error messages. `--json` output was never
+  affected.
+- `famw jwt` prints its report for a token whose claims hold half of a
+  surrogate pair (`"\ud800"`). It stopped with a codec error before.
 - `famw headers` no longer follows a redirect that leaves the web. A site
   could answer with `Location: file:///some/file` (or an `ftp:` or `data:`
   address) and famw opened it. Nothing from the file was shown or sent

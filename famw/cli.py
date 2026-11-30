@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from famw import __version__, deps, headers, ioc, jwt, phish, web, weblog
+from famw import __version__, deps, headers, ioc, jwt, phish, terminal, web, weblog
 
 TOOLS = (phish, weblog, ioc, deps, headers, jwt, web)
 
@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.run(args)
     except (OSError, ValueError) as err:
-        print(f"famw {args.tool}: {err}", file=sys.stderr)
+        print(terminal.visible(f"famw {args.tool}: {err}"), file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         return 130

@@ -20,6 +20,7 @@ import sys
 from dataclasses import asdict, dataclass
 from urllib.parse import urlsplit
 
+from famw import terminal
 from famw.domains import public_suffix_length, suffix_list
 
 TYPES = ("url", "domain", "ipv4", "ipv6", "email", "md5", "sha1", "sha256", "sha512", "cve")
@@ -319,7 +320,7 @@ def render_text(indicators: list[Indicator], defanged: bool = False) -> str:
             value = defang(indicator.value) if defanged and kind in ("url", "domain", "ipv4", "email") else indicator.value
             seen = f"  (x{indicator.count})" if indicator.count > 1 else ""
             lines.append(f"  {value}{seen}")
-    return "\n".join(lines)
+    return terminal.join_lines(lines)
 
 
 def render_csv(indicators: list[Indicator], defanged: bool = False) -> str:
@@ -328,7 +329,7 @@ def render_csv(indicators: list[Indicator], defanged: bool = False) -> str:
     writer.writerow(["type", "value", "count", "first_line"])
     for indicator in indicators:
         value = defang(indicator.value) if defanged and indicator.type in ("url", "domain", "ipv4", "email") else indicator.value
-        writer.writerow([indicator.type, value, indicator.count, indicator.first_line])
+        writer.writerow([indicator.type, terminal.visible(value), indicator.count, indicator.first_line])
     return buffer.getvalue().rstrip("\n")
 
 

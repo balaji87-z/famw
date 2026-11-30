@@ -63,8 +63,7 @@ situation: it exits `2` instead of calling the file clean.
 
 ### Found while doing step 1
 
-Both were reproduced by running the code. Step 1b is fixed; step 1c is not
-yet.
+Both were reproduced by running the code, and both are fixed.
 
 **Step 1b. A redirect that is not a valid address crashes `famw headers`.**
 **Done on 30 November 2026.** Pointing it at something that is not a web
@@ -78,17 +77,23 @@ carry on.
 - Done when: neither case shows a traceback.
 
 **Step 1c. Text from the input can send control codes to the terminal.**
-The reports quote what an attacker wrote, and the command line prints it as
-it is. An email whose sender name or subject holds terminal escape codes
-(encoded in the header, so they survive) can recolour or hide lines of the
-`famw phish` report or change the window title. The same is likely for log
-lines, token claims and package names; each tool needs checking. `--json` is
-safe already, because JSON escapes these characters, and so is `famw web`.
+**Done on 30 November 2026** for all six tools. The reports quote what an
+attacker wrote, and the command line printed it as it was. An email whose
+subject or attachment name held terminal escape codes could recolour or hide
+lines of the `famw phish` report or change the window title, and a line break
+inside a value could start a made-up report line. The same was true of a
+browser string in a log, a claim in a token, a package name in a lockfile, a
+header a server sent and a URL in a text.
 
-- Replace control characters in every quoted value before printing, in one
-  shared place.
-- Done when: a sample with escape codes in every quoted field prints none of
-  them, for all six tools.
+- Every text report now goes through one place, `famw/terminal.py`, which
+  prints control characters, line breaks inside a value and right-to-left
+  overrides as visible codes.
+- `tests/test_terminal.py` gives each tool input with such characters in
+  every quoted field and checks that none reaches the output.
+- `--json` was already safe, because JSON escapes these characters.
+- Still open: `famw web` is safe from escape codes, but whether a
+  right-to-left override in an attachment name reorders the text on the page
+  has not been checked. Step 6 (the browser checks) is the place for it.
 
 Release these as **1.0.2**.
 

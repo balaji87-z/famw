@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
-from famw import cvss4
+from famw import cvss4, terminal
 
 OSV_API = "https://api.osv.dev/v1"
 BATCH_SIZE = 500
@@ -1105,10 +1105,10 @@ def render_text(report: Report, findings: list[Finding] | None = None, limit: in
     lines += [f"  note: {note}" for note in report.notes]
     if report.packages == 0:
         lines += ["", "Nothing could be checked, so this says nothing about whether the project is safe."]
-        return "\n".join(lines)
+        return terminal.join_lines(lines)
     if not findings:
         lines += ["", f"No known vulnerabilities or malicious versions found in the {report.packages:,} checked."]
-        return "\n".join(lines)
+        return terminal.join_lines(lines)
 
     for finding in findings:
         lines += ["", f"{_describe(finding.package)}  [{finding.severity.upper()}]"]
@@ -1147,7 +1147,7 @@ def render_text(report: Report, findings: list[Finding] | None = None, limit: in
             counts[advisory.severity] += 1
     summary = ", ".join(f"{counts[name]} {name}" for name in SEVERITIES if counts[name])
     lines += ["", f"Total: {summary}"]
-    return "\n".join(lines)
+    return terminal.join_lines(lines)
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:

@@ -19,6 +19,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Iterable, Iterator, TextIO
 from urllib.parse import unquote, unquote_plus, urlsplit
 
+from famw import terminal
+
 # Apache's "vhost_combined" format, the default for other_vhosts_access.log on
 # Debian and Ubuntu, puts "site:port " in front of an otherwise ordinary line.
 LINE = re.compile(
@@ -529,7 +531,7 @@ def render_text(report: Report, top: int | None = None) -> str:
     lines.append("")
     if not report.attackers:
         lines.append("No attacks recognised.")
-        return "\n".join(lines)
+        return terminal.join_lines(lines)
 
     shown = report.attackers[:top] if top else report.attackers
     counts = Counter(client.severity for client in report.attackers)
@@ -548,7 +550,7 @@ def render_text(report: Report, top: int | None = None) -> str:
                 lines.append(f"      e.g. {example}")
     if top and len(report.attackers) > top:
         lines += ["", f"{len(report.attackers) - top} more addresses not shown (raise --top to see them)."]
-    return "\n".join(lines)
+    return terminal.join_lines(lines)
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
