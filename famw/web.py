@@ -18,8 +18,6 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
-import email
-import email.policy
 import json
 import re
 import socketserver
@@ -149,10 +147,12 @@ def run_phish(body: dict) -> dict:
             raise ApiError("The uploaded file could not be read.") from None
     else:
         raw = _text(body).encode("utf-8", errors="replace")
-    if b":" not in raw.split(b"\n\n", 1)[0] and b":" not in raw.split(b"\r\n\r\n", 1)[0]:
-        raise ApiError("This does not look like a saved email: it has no headers. Save the message as .eml and try again.")
-    message = email.message_from_bytes(raw, policy=email.policy.default)
-    return phish.analyze_message(message, name=_name(body, "pasted email")).to_dict()  # type: ignore[arg-type]
+    try:
+        message = phish.parse_message(raw)
+    except ValueError as err:
+        reason = str(err)
+        raise ApiError(reason[:1].upper() + reason[1:] + ".") from None
+    return phish.analyze_message(message, name=_name(body, "pasted email")).to_dict()
 
 
 def log_timeline(lines: list[str], attackers: set[str], buckets: int = TIMELINE_BUCKETS) -> dict | None:

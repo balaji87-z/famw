@@ -1,7 +1,8 @@
 import io
 import json
+import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -9,6 +10,21 @@ from famw import phish
 from famw.cli import main
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples" / "phish"
+
+# The first bytes of the container format that Outlook's .msg and old Word and Excel files share.
+OLE = bytes.fromhex("d0cf11e0a1b11ae1")
+# What marks a .msg among those: its parts are named "__substg1.0_...", written two bytes a letter.
+OUTLOOK_MSG = OLE + b"\x00" * 504 + "__substg1.0_0037001F".encode("utf-16-le") + "Your account: verify now".encode("utf-16-le")
+NOT_EMAILS = (
+    b"",
+    b"hello, this is not an email\n",
+    b"hello there\n\nthis is just a note\n",
+    b"Note: buy milk\nTodo: call the bank\n\nmore notes\n",
+    b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\n",
+    b"PK\x03\x04\x14\x00\x00\x00\x08\x00word/document.xml",
+    OLE + b"\x00" * 504 + "WordDocument".encode("utf-16-le"),
+    "From: a@b.example\nSubject: hi\n\nbody\n".encode("utf-16"),
+)
 
 
 def make_message(
@@ -257,11 +273,69 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(data["attachments"][0]["filename"], "Invoice_4471.docm")
 
     def test_missing_file_is_an_error_not_a_crash(self):
-        import contextlib
-
-        with contextlib.redirect_stderr(io.StringIO()):
+        with redirect_stderr(io.StringIO()):
             code, _ = self.run_cli("phish", "does-not-exist.eml")
         self.assertEqual(code, 2)
+
+    def run_on(self, content, name="mail.eml", *options):
+        """Run `famw phish` on a file holding `content`: (exit code, what it printed, what it complained about)."""
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / name
+            path.write_bytes(content)
+            with redirect_stderr(err):
+                code, text = self.run_cli("phish", *options, str(path))
+        return code, text, err.getvalue()
+
+    def test_an_outlook_msg_file_is_refused_not_called_clean(self):
+        code, text, complaint = self.run_on(OUTLOOK_MSG, "mail.msg")
+        self.assertEqual(code, 2)
+        self.assertEqual(text, "", "no report and no verdict")
+        self.assertIn("mail.msg", complaint)
+        self.assertIn("Outlook .msg file", complaint)
+        self.assertIn(".eml", complaint)
+
+    def test_a_file_that_is_not_an_email_is_refused_not_called_clean(self):
+        for content in NOT_EMAILS:
+            for options in ((), ("--json",)):
+                code, text, complaint = self.run_on(content, "notes.txt", *options)
+                self.assertEqual(code, 2, content[:20])
+                self.assertEqual(text, "", content[:20])
+                self.assertIn("notes.txt", complaint)
+                self.assertIn("not a saved email", complaint, content[:20])
+
+    def test_one_file_that_is_not_an_email_stops_the_run(self):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "notes.txt"
+            path.write_text("hello\n", encoding="utf-8")
+            with redirect_stderr(err):
+                code, text = self.run_cli("phish", str(SAMPLES / "paypal_account_limited.eml"), str(path))
+        self.assertEqual((code, text), (2, ""))
+
+    def test_an_email_is_still_read_when_something_comes_before_its_headers(self):
+        def report(content):
+            code, text, complaint = self.run_on(content, "mail.eml", "--json")
+            data = json.loads(text)
+            del data["file"]  # the folder has a new name each time
+            return code, data, complaint
+
+        sample = (SAMPLES / "paypal_account_limited.eml").read_bytes()
+        expected = report(sample)
+        self.assertEqual((expected[0], expected[1]["score"]), (1, 100))
+        # A byte order mark, as some Windows programs write; blank lines, as pasting leaves.
+        for before in (b"\xef\xbb\xbf", b"\r\n\r\n", b"\n \n", b"\xef\xbb\xbf\r\n"):
+            self.assertEqual(report(before + sample), expected, before)
+
+    def test_an_email_with_only_a_few_headers_is_still_read(self):
+        for content in (b"Subject: hi\n\nbody\n", b"Received: from a.example by b.example; Mon, 23 Nov 2026 10:00:00 +0000\n\nbody\n", b"from: a@b.example\n"):
+            code, text, complaint = self.run_on(content)
+            self.assertEqual((code, complaint), (0, ""), content)
+            self.assertIn("Phishing check:", text)
+
+    def test_the_samples_are_all_read_as_emails(self):
+        for path in sorted(SAMPLES.glob("*.eml")):
+            self.assertTrue(phish.load_message(path).keys(), path.name)
 
 
 if __name__ == "__main__":

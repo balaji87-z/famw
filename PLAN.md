@@ -43,6 +43,9 @@ opened the same way. `famw web` runs the same code.
 
 ### Step 2. `famw phish` calls a file that is not an email "no strong signs of phishing"
 
+**Done on 30 November 2026.** Also fixed with it: an email with a byte order
+mark or blank lines before its headers was read as a message with no headers.
+
 Given an Outlook `.msg` file, or any text file, it prints "NO STRONG SIGNS OF
 PHISHING (score 20/100)" and exits `0`. The README tells Outlook users to use
 "Save as", and Outlook on Windows saves `.msg` unless told otherwise, so this

@@ -6,6 +6,16 @@ What changed in each version of famw, newest first.
 
 ### Fixed
 
+- `famw phish` no longer gives a verdict on a file that is not an email. An
+  Outlook `.msg` file, a PDF, a text file or an empty file was parsed as an
+  email with no headers and reported as "no strong signs of phishing" with
+  exit code `0`. Such a file is now refused with a message and exit code `2`,
+  and a `.msg` file is named as one, with how to get an `.eml` instead. The
+  page of `famw web` had a check for this that any text with a colon in its
+  first lines got past; it uses the same check now.
+- `famw phish` reads an email that has a byte order mark or blank lines in
+  front of its headers. It used to read such a file as a message with no
+  headers at all, and so missed every sender check.
 - Text from the input can no longer send control codes to the terminal. The
   text reports of all six tools printed what they quoted as it was, so an
   email whose subject or attachment name held terminal escape codes could

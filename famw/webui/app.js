@@ -919,7 +919,7 @@
       id: 'phish', num: '01', name: 'Phishing', icon: 'mail', network: false,
       title: ['Phishing ', h('em', 'analyzer')],
       lede: 'Reads a saved email and reports the signs of phishing it can see without going online: failed sender checks, lookalike domains, links that hide where they go, and risky attachments.',
-      input: {kind: 'text', label: 'Raw email', binary: true, accept: '.eml,.txt,message/rfc822', placeholder: 'Paste the raw message here, headers included.\n\nIn Gmail: ⋮ → Download message.\nIn Outlook: File → Save As.'},
+      input: {kind: 'text', label: 'Raw email', binary: true, accept: '.eml,.txt,message/rfc822', placeholder: 'Paste the raw message here, headers included.\n\nIn Gmail: ⋮ → Download message.\nIn Outlook on the web or the new Outlook: ⋯ → Save as.\nA .msg file from classic Outlook cannot be read.'},
       options: [],
       action: 'Check this email',
       empty: ['The verdict appears here', 'A score out of 100, the sender checks, every link with where it really goes, and the reason behind each finding.'],

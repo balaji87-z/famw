@@ -231,6 +231,22 @@ class ToolTests(WebCase):
         self.assertEqual(status, 400)
         self.assertIn("saved email", data["error"])
         self.assertEqual(self.post("phish", {"content_b64": "!!!"})[0], 400)
+        # These have a colon on the first line, which used to be enough to pass as an email.
+        for text in ("Note: buy milk\n\nand eggs", "see http://site.example/ for more"):
+            status, data = self.post("phish", {"content": text})
+            self.assertEqual(status, 400, text)
+            self.assertIn("not a saved email", data["error"])
+
+    def test_phish_says_when_the_upload_is_an_outlook_msg_file(self):
+        raw = bytes.fromhex("d0cf11e0a1b11ae1") + b"\x00" * 504 + "__substg1.0_0037001F: verify".encode("utf-16-le")
+        status, data = self.post("phish", {"content_b64": base64.b64encode(raw).decode(), "filename": "mail.msg"})
+        self.assertEqual(status, 400)
+        self.assertTrue(data["error"].startswith("This is an Outlook .msg file"), data["error"])
+        self.assertIn(".eml", data["error"])
+
+    def test_phish_reads_an_email_pasted_with_blank_lines_first(self):
+        status, data = self.post("phish", {"content": "\n\n" + self.sample("phish/paypal_account_limited.eml")})
+        self.assertEqual((status, data["verdict"], data["score"]), (200, "likely phishing", 100))
 
     def test_nothing_to_check_is_a_clear_error(self):
         for tool in ("phish", "logs", "ioc", "deps"):

@@ -135,9 +135,10 @@ Limits to know about:
 
 ## `famw phish`: phishing email analyzer
 
-Give it an email saved as `.eml` (in Gmail: "Download message"; in Outlook:
-"Save as"). It reads the file only. It never opens a link, never runs an
-attachment and never goes online.
+Give it an email saved as `.eml` (in Gmail: "Download message"; in Outlook on
+the web, the new Outlook and Outlook for Mac: "Save as" or "Download"). It
+reads the file only. It never opens a link, never runs an attachment and
+never goes online.
 
 ```
 $ python3 -m famw phish samples/phish/paypal_account_limited.eml
@@ -193,6 +194,10 @@ Limits to know about:
   check.
 - It does not look inside attachments or follow links, so it cannot say what a
   shortened link or a file really contains.
+- It reads `.eml` only. Classic Outlook for Windows saves `.msg` files, which
+  it cannot read. Given one of those, or any other file that does not start
+  with email headers, it says so and exits with `2` instead of giving a
+  verdict.
 - Brand matching covers about 30 well-known names (see `famw/domains.py`). A
   brand that is not on the list is not detected.
 - Most real phishing links do not imitate a brand in the address at all. Of

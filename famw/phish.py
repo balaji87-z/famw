@@ -180,9 +180,46 @@ class _LinkParser(HTMLParser):
         self._close_link()
 
 
+# A saved email has at least one of these. A text file with "Note: buy milk" on its first line has none.
+EMAIL_HEADERS = frozenset(
+    "from to cc bcc subject date sender reply-to message-id in-reply-to references "
+    "received return-path delivered-to mime-version content-type authentication-results".split()
+)
+# The first bytes of the container format that Outlook's .msg shares with old Word and Excel files,
+# and the name every part of a .msg starts with, two bytes a letter.
+_OLE_FILE = bytes.fromhex("d0cf11e0a1b11ae1")
+_MSG_PART = "__substg1.0_".encode("utf-16-le")
+
+
+def parse_message(raw: bytes) -> EmailMessage:
+    """Read a saved email from its bytes. ValueError when the bytes are something else.
+
+    Anything can be parsed as an email: bytes with no headers come out as a
+    message with an empty envelope, and the checks then find little to object
+    to. That must not be reported as "no strong signs of phishing".
+    """
+    if raw.startswith(_OLE_FILE) and _MSG_PART in raw:
+        raise ValueError(
+            "this is an Outlook .msg file, and famw reads .eml only. Open the message in Outlook on the web "
+            "or the new Outlook and save it from there, which gives an .eml"
+        )
+    # A byte order mark or a blank line before the first header would turn the headers into body text.
+    msg = email.message_from_bytes(raw.removeprefix(b"\xef\xbb\xbf").lstrip(), policy=email.policy.default)
+    if not any(name.lower() in EMAIL_HEADERS for name in msg.keys()):
+        raise ValueError(
+            "this is not a saved email: it does not start with email headers such as From, To, Subject or Date. "
+            "Save the message as .eml and check that file"
+        )
+    return msg  # type: ignore[return-value]
+
+
 def load_message(path: str | Path) -> EmailMessage:
     with open(path, "rb") as handle:
-        return email.message_from_binary_file(handle, policy=email.policy.default)  # type: ignore[return-value]
+        raw = handle.read()
+    try:
+        return parse_message(raw)
+    except ValueError as err:
+        raise ValueError(f"{path}: {err}") from None
 
 
 def _header(msg: EmailMessage, name: str) -> str:
