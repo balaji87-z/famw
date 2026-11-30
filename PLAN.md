@@ -63,10 +63,12 @@ situation: it exits `2` instead of calling the file clean.
 
 ### Found while doing step 1
 
-Both were reproduced by running the code. Neither is fixed yet.
+Both were reproduced by running the code. Step 1b is fixed; step 1c is not
+yet.
 
 **Step 1b. A redirect that is not a valid address crashes `famw headers`.**
-A site that answers with `Location: /a b` (a space, which real sites do send)
+**Done on 30 November 2026.** Pointing it at something that is not a web
+server (an SSH port, say) crashed the same way and is fixed with it. A site that answers with `Location: /a b` (a space, which real sites do send)
 or `Location: http://host:abc/` makes the command end in a Python traceback,
 and `famw web` answers "The tool failed". Browsers encode such an address and
 carry on.

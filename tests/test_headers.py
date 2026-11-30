@@ -30,6 +30,19 @@ NOT_WEB = {
     "/to-data": "data:text/plain,hello",
     "/to-script": "javascript:alert(1)",
 }
+# Redirects a browser copes with, written the way careless servers write them, and where they should lead.
+UNENCODED = {
+    "/to-space": ("/new page?q=a b", "/new%20page?q=a%20b"),
+    # The two bytes of a UTF-8 "é", as they arrive in a header.
+    "/to-utf8": ("/caf\u00c3\u00a9", "/caf%C3%A9"),
+    "/to-control": ("/x\x1b[31mred\x7f", "/x%1B[31mred%7F"),
+}
+UNREADABLE = {
+    "/to-bad-port": "http://127.0.0.1:abc/",
+    "/to-huge-port": "http://127.0.0.1:99999/",
+    "/to-bad-host": "http://[::1/",
+}
+REDIRECTS = {**NOT_WEB, **UNREADABLE, **{path: location for path, (location, _) in UNENCODED.items()}}
 
 
 def page(header_list=GOOD, url="https://site.example/", status=200, replace=None, remove=()):
@@ -191,9 +204,9 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/loop")
             self.end_headers()
-        elif self.path in NOT_WEB:
+        elif self.path in REDIRECTS:
             self.send_response(302)
-            self.send_header("Location", NOT_WEB[self.path])
+            self.send_header("Location", REDIRECTS[self.path])
             self.end_headers()
         elif self.path == "/to-escape":
             self.send_response(302)
@@ -214,6 +227,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", "b=2; HttpOnly")
             self.send_header("X-Seen-Origin", self.headers.get("Origin", ""))
             self.send_header("X-Seen-Agent", self.headers.get("User-Agent", ""))
+            self.send_header("X-Seen-Path", self.path)
             self.end_headers()
             self.wfile.write(b"ok")
 
@@ -226,6 +240,26 @@ class _LocalServer(ThreadingHTTPServer):
         # The stock version looks up this machine's full host name, which can take half a minute.
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
+
+
+class _NotHttp(socketserver.BaseRequestHandler):
+    """Answers the way an SSH server does, whatever it is asked."""
+
+    def handle(self):
+        self.request.recv(4096)
+        self.request.sendall(b"SSH-2.0-OpenSSH_9.6 \x1b[31m\r\n")
+
+
+class _Elsewhere(BaseHTTPRequestHandler):
+    """Redirects every request to the address its server was given."""
+
+    def do_GET(self):
+        self.send_response(301)
+        self.send_header("Location", self.server.location)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
 
 
 class FetchTests(unittest.TestCase):
@@ -298,6 +332,76 @@ class FetchTests(unittest.TestCase):
         with self.assertRaises(OSError) as caught:
             headers.fetch(self.base + "/to-escape", timeout=5)
         self.assertNotIn("\x1b", str(caught.exception))
+
+    def test_a_redirect_is_encoded_the_way_a_browser_would(self):
+        for path, (_, encoded) in UNENCODED.items():
+            result = headers.fetch(self.base + path, timeout=5)
+            self.assertEqual(result.url, self.base + encoded, path)
+            self.assertEqual(result.get("X-Seen-Path"), encoded, path)
+            self.assertEqual(result.status, 200, path)
+
+    def test_a_redirect_that_is_not_an_address_is_an_error_not_a_crash(self):
+        for path, location in UNREADABLE.items():
+            with self.assertRaises(OSError, msg=path) as caught:
+                headers.fetch(self.base + path, timeout=5)
+            message = str(caught.exception)
+            self.assertIn(f"{self.base}{path} redirects to {location!r}", message)
+            self.assertIn("cannot be read as an address", message)
+
+    def test_a_typed_address_is_encoded_too(self):
+        report = headers.check_url(self.base + "/new page?q=café", timeout=5)
+        self.assertEqual(report.url, self.base + "/new%20page?q=caf%C3%A9")
+        self.assertEqual(report.requested, self.base + "/new page?q=café")
+        self.assertEqual(headers.check_url(f"  {self.base}/new\n", timeout=5).url, self.base + "/new")
+
+    def test_a_typed_address_with_a_bad_port_is_refused(self):
+        for url in ("http://127.0.0.1:abc/", "127.0.0.1:99999", "http://[::1/"):
+            with self.assertRaises(ValueError, msg=url) as caught:
+                headers.check_url(url, timeout=5)
+            self.assertIn("is not a web address", str(caught.exception), url)
+
+    def test_an_address_that_cannot_be_requested_is_an_error_not_a_crash(self):
+        # fetch() is given these as they are; check_url() would have encoded the first.
+        for url in ("http://127.0.0.1:9/a b", "http://" + "é" * 70 + ".example/"):
+            with self.assertRaises(OSError, msg=url) as caught:
+                headers.fetch(url, timeout=2)
+            self.assertIn("could not fetch", str(caught.exception), url)
+
+    def test_plain_http_that_redirects(self):
+        server = _LocalServer(("127.0.0.1", 0), _Elsewhere)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            host = f"127.0.0.1:{server.server_port}"
+            for location, expected in (
+                ("https://site.example/", "redirects"),
+                ("http://other.example/", "elsewhere"),
+                ("http://[::1/", "elsewhere"),
+            ):
+                server.location = location
+                self.assertEqual(headers.plain_http_behaviour(host, timeout=5), expected, location)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_command_line_copes_with_an_unencoded_redirect(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = main(["headers", "--json", self.base + "/to-space"])
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out.getvalue())["url"], self.base + "/new%20page?q=a%20b")
+
+    def test_something_that_is_not_a_web_server_is_an_error_not_a_crash(self):
+        with socketserver.TCPServer(("127.0.0.1", 0), _NotHttp) as other:
+            threading.Thread(target=other.serve_forever, daemon=True).start()
+            try:
+                address = f"127.0.0.1:{other.server_address[1]}"
+                with self.assertRaises(OSError) as caught:
+                    headers.fetch(f"http://{address}/", timeout=5)
+                self.assertIn("did not answer the way a web server does", str(caught.exception))
+                self.assertNotIn("\x1b", str(caught.exception))
+                self.assertEqual(headers.plain_http_behaviour(address, timeout=5), "closed")
+            finally:
+                other.shutdown()
 
     def test_plain_http_behaviour(self):
         self.assertEqual(headers.plain_http_behaviour(f"127.0.0.1:{self.server.server_port}", timeout=5), "serves")

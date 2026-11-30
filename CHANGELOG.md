@@ -14,6 +14,13 @@ What changed in each version of famw, newest first.
   graded as if it were a page, and without `--json` the command crashed. Now
   only `http` and `https` addresses are ever opened, and such a redirect stops
   the check with a message and exit code `2`.
+- `famw headers` no longer crashes on a redirect that a browser copes with.
+  A `Location` with a space or an accented letter in it (`/new page`) ended
+  the command in a Python traceback, and `famw web` said "The tool failed".
+  Such an address is now percent-encoded the way a browser does it and
+  followed, and so is an address you type. A redirect that cannot be read at
+  all (a port that is not a number), and an answer that is not from a web
+  server, stop the check with a message and exit code `2`.
 - `famw headers` tells the server its real version. It said
   `famw-headers/0.1` whatever the version was.
 

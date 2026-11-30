@@ -9,6 +9,7 @@ sends ordinary GET requests only and never attacks the site.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import re
 import socket
@@ -97,12 +98,58 @@ class Report:
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):  # noqa: D401 - urllib hook
+    """Leaves every redirect unread, Location header included; fetch() decides what to follow."""
+
+    def http_error_302(self, *args, **kwargs):  # noqa: D401 - urllib hook
         return None
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
 
 def _is_web_address(url: str) -> bool:
     return urlsplit(url).scheme.lower() in ("http", "https")
+
+
+_EDGES = "".join(map(chr, range(0x21)))
+
+
+def _as_sent(url: str, charset: str) -> str:
+    """The address as a browser would send it.
+
+    Servers and people write spaces and accented letters into addresses; a
+    browser percent-encodes them, and Python's HTTP client refuses them.
+    `charset` is how to turn a letter back into bytes: "latin-1" for a header
+    value, which arrives one character per byte, and "utf-8" for typed text.
+    """
+    url = url.strip(_EDGES).translate({ord(character): None for character in "\t\r\n"})
+    return "".join(
+        character if "!" <= character <= "~" else "".join(f"%{byte:02X}" for byte in character.encode(charset, "surrogateescape"))
+        for character in url
+    )
+
+
+def _has_host_and_port(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018 - reading it is the check: it raises for a port that is not a number
+    except ValueError:
+        return False
+    return bool(parts.hostname)
+
+
+def _redirect_target(current: str, location: str) -> str:
+    """Where a redirect leads, ready to request. OSError when it leads nowhere this tool should go."""
+    # repr and a length limit below, because the server wrote this and it is about to be shown in a terminal
+    try:
+        target = _as_sent(urljoin(current, location), "latin-1")
+        readable = _has_host_and_port(target) or not _is_web_address(target)
+    except ValueError:
+        readable = False
+    if not readable:
+        raise OSError(f"{current} redirects to {location[:200]!r}, which cannot be read as an address")
+    if not _is_web_address(target):
+        raise OSError(f"{current} redirects to {target[:200]!r}, which is not a web address, so it was not followed")
+    return target
 
 
 def _open_once(url: str, timeout: float, verify: bool, origin: str | None = None) -> tuple[int, list[tuple[str, str]]]:
@@ -139,12 +186,16 @@ def fetch(url: str, timeout: float = 15.0, verify: bool = True) -> Page:
             raise OSError(f"could not fetch {current} ({err.reason})") from None
         except (socket.timeout, TimeoutError):
             raise OSError(f"timed out fetching {current}") from None
+        except http.client.InvalidURL:
+            raise OSError(f"could not fetch {current} (it cannot be sent as a request)") from None
+        except http.client.HTTPException as err:
+            # The text of these errors quotes what the other side sent, so only the kind is shown.
+            raise OSError(f"{current} did not answer the way a web server does ({type(err).__name__})") from None
+        except UnicodeError:
+            raise OSError(f"could not fetch {current} (the host name cannot be looked up)") from None
         location = next((value for key, value in headers if key.lower() == "location"), None)
         if status in (301, 302, 303, 307, 308) and location:
-            target = urljoin(current, location)
-            if not _is_web_address(target):
-                # repr, because the server wrote the target and it is about to be shown in a terminal
-                raise OSError(f"{current} redirects to {target[:200]!r}, which is not a web address, so it was not followed")
+            target = _redirect_target(current, location)
             hops.append(Hop(current, status, location))
             current = target
             continue
@@ -181,11 +232,15 @@ def plain_http_behaviour(host: str, timeout: float = 15.0) -> str:
     """What the site does on plain HTTP: 'redirects', 'serves', 'closed' or 'elsewhere'."""
     try:
         status, headers = _open_once(f"http://{host}/", timeout, verify=True)
-    except (urllib.error.URLError, OSError):
+    except (urllib.error.URLError, OSError, http.client.HTTPException, UnicodeError):
         return "closed"
     location = next((value for key, value in headers if key.lower() == "location"), "")
     if status in (301, 302, 303, 307, 308):
-        return "redirects" if urljoin(f"http://{host}/", location).lower().startswith("https://") else "elsewhere"
+        try:
+            target = urljoin(f"http://{host}/", location)
+        except ValueError:
+            return "elsewhere"
+        return "redirects" if target.lower().startswith("https://") else "elsewhere"
     return "serves"
 
 
@@ -579,10 +634,10 @@ def grade(page: Page, tls: TlsInfo | None = None, plain_http: str | None = None,
 
 def check_url(url: str, timeout: float = 15.0) -> Report:
     requested = url
+    url = _as_sent(url, "utf-8")
     if not re.match(r"^https?://", url, re.I):
         url = "https://" + url
-    host = urlsplit(url).hostname
-    if not host:
+    if not _has_host_and_port(url):
         raise ValueError(f"'{requested}' is not a web address")
 
     try:
