@@ -6,16 +6,19 @@ enough to finish, test and commit on its own.
 
 ## Where things stand
 
-- Version 1.0.1. Six tools and the web page, all standard library, MIT.
-- 352 tests pass (1 skipped on purpose: it needs the real osv.dev).
-- The tests run 95.7% of the statements (2,833 of 2,960), measured with
-  `scripts/coverage_report.py`. Lowest: `famw/__main__.py` 0% (3 statements),
-  `famw/headers.py` 90.2%, `famw/web.py` 94.1%, `famw/jwt.py` 94.6%.
-- CI runs the tests on Linux with Python 3.10 to 3.15 and checks an installed
-  copy. It does not run the coverage script, and it does not run on macOS or
-  Windows.
-- The last commit added the coverage script and says: "Running it in CI with
-  a floor is a separate step." That step is still open (step 3 below).
+As of 1 December 2026, after steps 1 to 5:
+
+- Version 1.0.1. Six tools and the web page, all standard library, MIT. The
+  fixes from steps 1, 2 and 5 are in the code but not released; they are to
+  go out as 1.0.2.
+- 421 tests pass (1 skipped on purpose: it needs the real osv.dev).
+- The tests run 98.0% of the statements (2,974 of 3,036), measured with
+  `scripts/coverage_report.py`. CI fails under 97%. Lowest: `famw/deps.py`
+  96.4%, `famw/phish.py` 96.5%, `famw/jwt.py` 96.6%.
+- CI runs the tests on Linux with Python 3.10 to 3.15, on macOS with 3.15 and
+  on Windows with 3.10 and 3.15, measures coverage and checks an installed
+  copy. All of it is green.
+- Next: release 1.0.2, then step 6.
 
 ## Part 1: fix what is wrong today
 
@@ -139,21 +142,19 @@ the second fetch after a certificate is refused, and a timeout.
 
 ### Step 5. Run the tests on macOS and Windows too
 
-**Started on 30 November 2026; macOS is green, Windows is not yet.** Done so
-far, all on a Mac: CI jobs for macOS (Python 3.15) and Windows (Python 3.10
-and 3.15), a `.gitattributes` that keeps line endings the same on every
-system, and a fix for the one Windows problem that could be shown without
-Windows: reading piped input and printing a report in the system's one-byte
-encoding.
+**Done on 1 December 2026.** Linux, macOS (Python 3.15) and Windows (Python
+3.10 and 3.15) are green on GitHub, with all 421 tests run on each.
 
-The first run on GitHub (30 November): Linux and macOS passed; both Windows
-jobs stopped in the test that starts `famw web` on a port that is taken, and
-were cancelled after six hours. On Windows the second server got the port,
-so it served instead of refusing. Fixed on 1 December, not yet run on
-Windows: `famw web` asks for its port exclusively there, that test can no
-longer wait for ever, every CI job has a ten-minute limit, and the macOS and
-Windows jobs list each test as it finishes. That test hid every test after
-it, so the next run may show more.
+What it took: CI jobs for the two systems, a `.gitattributes` that keeps line
+endings the same everywhere, and two fixes. Reports and piped input no longer
+depend on the system's one-byte encoding. And `famw web` asks for its port
+exclusively on Windows: the first Windows run waited six hours in the test
+that starts `famw web` on a port that is taken, because there the second
+server got the port and served instead of refusing. Every CI job now has a
+ten-minute limit, and the macOS and Windows jobs list each test as it
+finishes.
+
+When this step was written:
 
 CI is Linux only. The tools read files, open sockets and print text, and
 nothing in the repository shows they were ever run on Windows.
