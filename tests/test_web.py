@@ -423,11 +423,11 @@ class MissingFileTests(unittest.TestCase):
 
 
 class CommandTests(unittest.TestCase):
-    def run_until_ctrl_c(self, *options):
+    def run_until_ctrl_c(self, *options, errors=None):
         """Run `famw web` with Ctrl+C pressed the moment it starts serving: (exit code, what it printed, the timer)."""
         out = io.StringIO()
         with mock.patch.object(web.Server, "serve_forever", side_effect=KeyboardInterrupt), mock.patch.object(web.threading, "Timer") as timer:
-            with contextlib.redirect_stdout(out):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO() if errors is None else errors):
                 code = main(["web", "--port", "0", *options])
         return code, out.getvalue(), timer
 
@@ -462,11 +462,29 @@ class CommandTests(unittest.TestCase):
         taken = web.make_server(0)
         errors = io.StringIO()
         try:
-            with contextlib.redirect_stderr(errors):
-                self.assertEqual(main(["web", "--port", str(taken.server_port), "--no-browser"]), 2)
+            # Should the second server get the port after all, it stops at once instead of serving for ever.
+            code, text, _ = self.run_until_ctrl_c("--port", str(taken.server_port), "--no-browser", errors=errors)
         finally:
             taken.server_close()
+        self.assertEqual((code, text), (2, ""), "a second server must not share a port that is taken")
         self.assertIn("--port 0", errors.getvalue())
+
+    def test_on_windows_the_port_is_asked_for_exclusively(self):
+        # Windows lets two programs listen on one port when both ask for SO_REUSEADDR, as servers elsewhere do.
+        exclusive = -5  # SO_EXCLUSIVEADDRUSE, which only Windows has
+        for option, reuse in ((exclusive, False), (None, True)):
+            server = web.Server.__new__(web.Server)
+            server.socket = mock.Mock(**{"getsockname.return_value": ("127.0.0.1", 8000)})
+            server.server_address = ("127.0.0.1", 8000)
+            with mock.patch.multiple(web.Server, exclusive_option=option, allow_reuse_address=reuse):
+                server.server_bind()
+            asked_for = [call.args[1] for call in server.socket.setsockopt.call_args_list]
+            self.assertEqual(asked_for, [exclusive] if option else [socket.SO_REUSEADDR])
+            server.socket.bind.assert_called_once_with(("127.0.0.1", 8000))
+
+    def test_reuse_and_exclusive_use_are_never_asked_for_together(self):
+        self.assertEqual(web.Server.allow_reuse_address, web.Server.exclusive_option is None)
+        self.assertEqual(web.Server.exclusive_option, getattr(socket, "SO_EXCLUSIVEADDRUSE", None))
 
 
 if __name__ == "__main__":

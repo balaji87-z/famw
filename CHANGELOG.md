@@ -52,6 +52,14 @@ What changed in each version of famw, newest first.
   cannot hold is now printed as a code such as `\u65e5`. Piped input
   (`famw ioc`, `famw logs -`, `famw jwt -`) is read as UTF-8, the way files
   already were; before, it was read in that one-byte encoding.
+- On Windows, `famw web` no longer starts on a port that is already in use.
+  It asked for the port the way servers on Linux and macOS do, and on Windows
+  that lets two programs listen on the same port: a second `famw web` started
+  beside the first instead of saying the port was taken, and another program
+  could have listened there too and answered in famw's place. The port is now
+  asked for exclusively on Windows, so the second one gets the message and
+  exit code `2`, as on the other systems. Found by the first test run on
+  Windows, which waited six hours on that second server.
 - `famw headers` names the address when a server hangs up before answering.
   The message was only the system's "Connection reset by peer".
 - `famw headers` tells the server its real version. It said

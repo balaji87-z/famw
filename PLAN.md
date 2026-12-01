@@ -139,12 +139,21 @@ the second fetch after a certificate is refused, and a timeout.
 
 ### Step 5. Run the tests on macOS and Windows too
 
-**Started on 30 November 2026; waiting for the first run on GitHub.** Done so
+**Started on 30 November 2026; macOS is green, Windows is not yet.** Done so
 far, all on a Mac: CI jobs for macOS (Python 3.15) and Windows (Python 3.10
 and 3.15), a `.gitattributes` that keeps line endings the same on every
 system, and a fix for the one Windows problem that could be shown without
 Windows: reading piped input and printing a report in the system's one-byte
-encoding. What Windows itself says is not known until the jobs have run.
+encoding.
+
+The first run on GitHub (30 November): Linux and macOS passed; both Windows
+jobs stopped in the test that starts `famw web` on a port that is taken, and
+were cancelled after six hours. On Windows the second server got the port,
+so it served instead of refusing. Fixed on 1 December, not yet run on
+Windows: `famw web` asks for its port exclusively there, that test can no
+longer wait for ever, every CI job has a ten-minute limit, and the macOS and
+Windows jobs list each test as it finishes. That test hid every test after
+it, so the next run may show more.
 
 CI is Linux only. The tools read files, open sockets and print text, and
 nothing in the repository shows they were ever run on Windows.

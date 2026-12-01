@@ -7,10 +7,13 @@ on:
 permissions:
   contents: read
 
+# Every job has a time limit: the tests take seconds, and without one a test that
+# never returns keeps a runner busy for six hours.
 jobs:
   test:
     name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -26,6 +29,7 @@ jobs:
   other-systems:
     name: Python ${{ matrix.python-version }} on ${{ matrix.system }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -39,11 +43,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - run: python -m unittest discover -s tests -t .
+      # -v lists each test as it finishes, so the log shows how far a run got before a failure or a time-out.
+      - run: python -m unittest discover -s tests -t . -v
 
   coverage:
     name: Coverage floor
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -55,6 +61,7 @@ jobs:
   install:
     name: Installed copy works
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

@@ -20,6 +20,7 @@ import base64
 import binascii
 import json
 import re
+import socket
 import socketserver
 import sys
 import threading
@@ -304,12 +305,19 @@ class App:
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    # Windows only. There the usual SO_REUSEADDR lets a second program listen on a port that is
+    # already taken, so another server could share this one's port and answer its page. This
+    # option is the opposite: the port is this server's alone.
+    exclusive_option: int | None = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+    allow_reuse_address = exclusive_option is None
 
     def __init__(self, address: tuple[str, int], app: App) -> None:
         self.app = app
         super().__init__(address, Handler)
 
     def server_bind(self) -> None:
+        if self.exclusive_option is not None:
+            self.socket.setsockopt(socket.SOL_SOCKET, self.exclusive_option, 1)
         # The stock version looks up this machine's full host name, which can take half a minute.
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
